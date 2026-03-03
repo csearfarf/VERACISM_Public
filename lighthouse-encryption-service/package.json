@@ -1,0 +1,18 @@
+{
+  "name": "lighthouse-encryption-service",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "app.mjs",
+  "scripts": {
+    "start": "node app.mjs",
+    "dev": "node --watch app.mjs"
+  },
+  "dependencies": {
+    "@lighthouse-web3/kavach": "^0.2.1",
+    "@lighthouse-web3/sdk": "^0.4.3",
+    "dotenv": "^17.2.3",
+    "ethers": "^6.16.0",
+    "express": "^5.2.1",
+    "multer": "^2.0.2"
+  }
+}

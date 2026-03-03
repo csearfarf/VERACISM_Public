@@ -1,0 +1,298 @@
+import { Component, inject, Input, Output, EventEmitter, OnInit, OnChanges, SimpleChanges } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { DialogModule } from 'primeng/dialog';
+import { ButtonModule } from 'primeng/button';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
+import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { MessageModule } from 'primeng/message';
+
+interface Tenant {
+    id: number;
+    name: string;
+}
+
+interface Role {
+    id: string;
+    name: string;
+    roleCode: string;
+}
+
+interface User {
+    id: string;
+    displayName: string;
+    email: string;
+    role: string;
+    tenantId: number | null;
+    isActive: boolean;
+}
+
+@Component({
+    selector: 'app-edit-tenant-dialog',
+    standalone: true,
+    imports: [
+        CommonModule,
+        FormsModule,
+        DialogModule,
+        ButtonModule,
+        InputTextModule,
+        SelectModule,
+        ProgressSpinnerModule,
+        MessageModule
+    ],
+    template: `
+        <p-dialog
+            [(visible)]="visible"
+            [modal]="true"
+            [style]="{ width: '50rem' }"
+            [breakpoints]="{ '1199px': '75vw', '575px': '90vw' }"
+            header="Edit Tenant User"
+            (onHide)="onClose()"
+        >
+            <div *ngIf="loading" class="flex justify-center items-center p-8">
+                <p-progressSpinner />
+            </div>
+
+            <div *ngIf="!loading && user">
+                <!-- Error Message -->
+                <div *ngIf="errorMessage" class="mb-4">
+                    <p-message severity="error" [text]="errorMessage"></p-message>
+                </div>
+
+                <!-- Organization Dropdown -->
+                <div class="mb-4">
+                    <label for="organization" class="block mb-2 font-semibold">Organization</label>
+                    <p-select
+                        id="organization"
+                        [options]="tenantOptions"
+                        [(ngModel)]="user.tenantId"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="Select Organization"
+                        [style]="{ width: '100%' }"
+                        [disabled]="loadingDropdowns"
+                    ></p-select>
+                </div>
+
+                <!-- Role Dropdown -->
+                <div class="mb-4">
+                    <label for="role" class="block mb-2 font-semibold">Role</label>
+                    <p-select
+                        id="role"
+                        [options]="roleOptions"
+                        [(ngModel)]="user.role"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="Select Role"
+                        [style]="{ width: '100%' }"
+                        [disabled]="loadingDropdowns"
+                    ></p-select>
+                </div>
+
+                <!-- Name Input -->
+                <div class="mb-4">
+                    <label for="name" class="block mb-2 font-semibold">Name</label>
+                    <input
+                        id="name"
+                        type="text"
+                        pInputText
+                        [(ngModel)]="user.displayName"
+                        placeholder="Enter name"
+                        [style]="{ width: '100%' }"
+                    />
+                </div>
+
+                <!-- Status Dropdown -->
+                <div class="mb-4">
+                    <label for="status" class="block mb-2 font-semibold">Status</label>
+                    <p-select
+                        id="status"
+                        [options]="statusOptions"
+                        [(ngModel)]="user.isActive"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="Select Status"
+                        [style]="{ width: '100%' }"
+                    ></p-select>
+                </div>
+            </div>
+
+            <ng-template pTemplate="footer">
+                <button
+                    pButton
+                    label="Cancel"
+                    icon="pi pi-times"
+                    class="p-button-text"
+                    (click)="onClose()"
+                ></button>
+                <button
+                    pButton
+                    label="Save"
+                    icon="pi pi-check"
+                    (click)="onSave()"
+                    [loading]="saving"
+                    [disabled]="loading || !user"
+                ></button>
+            </ng-template>
+        </p-dialog>
+    `
+})
+export class EditTenantDialog implements OnInit, OnChanges {
+    private http = inject(HttpClient);
+    private readonly apiUrl = 'https://localhost:7023/api';
+
+    @Input() visible: boolean = false;
+    @Input() userId: string = '';
+    @Output() visibleChange = new EventEmitter<boolean>();
+    @Output() userSaved = new EventEmitter<void>();
+
+    user: User | null = null;
+    tenantOptions: any[] = [];
+    roleOptions: any[] = [];
+    statusOptions = [
+        { label: 'Active', value: true },
+        { label: 'Inactive', value: false }
+    ];
+
+    loading: boolean = false;
+    loadingDropdowns: boolean = false;
+    saving: boolean = false;
+    errorMessage: string = '';
+
+    ngOnInit() {
+        // Will be triggered by ngOnChanges
+    }
+
+    ngOnChanges(changes: SimpleChanges) {
+        // Only load when dialog becomes visible AND we have a userId
+        if (changes['visible'] && this.visible && this.userId) {
+            console.log('🔄 Dialog opened for user:', this.userId);
+            this.loadData();
+        }
+    }
+
+    loadData() {
+        this.loading = true;
+        this.loadingDropdowns = true;
+        this.errorMessage = '';
+
+        // Load all data in parallel
+        Promise.all([
+            this.loadTenants(),
+            this.loadRoles(),
+            this.loadUser()
+        ]).then(() => {
+            this.loading = false;
+            this.loadingDropdowns = false;
+        }).catch(error => {
+            console.error('❌ Error loading data:', error);
+            this.errorMessage = 'Failed to load data. Please try again.';
+            this.loading = false;
+            this.loadingDropdowns = false;
+        });
+    }
+
+    loadTenants(): Promise<void> {
+        return new Promise((resolve, reject) => {
+            this.http.get<Tenant[]>(`${this.apiUrl}/tenants`).subscribe({
+                next: (tenants) => {
+                    console.log('✅ Tenants loaded:', tenants);
+                    this.tenantOptions = tenants.map(t => ({
+                        label: t.name,
+                        value: t.id
+                    }));
+                    resolve();
+                },
+                error: (error) => {
+                    console.error('❌ Error loading tenants:', error);
+                    reject(error);
+                }
+            });
+        });
+    }
+
+    loadRoles(): Promise<void> {
+        return new Promise((resolve, reject) => {
+            this.http.get<Role[]>(`${this.apiUrl}/roles`).subscribe({
+                next: (roles) => {
+                    console.log('✅ Roles loaded:', roles);
+                    this.roleOptions = roles.map(r => ({
+                        label: r.name,
+                        value: r.id
+                    }));
+                    resolve();
+                },
+                error: (error) => {
+                    console.error('❌ Error loading roles:', error);
+                    reject(error);
+                }
+            });
+        });
+    }
+
+    loadUser(): Promise<void> {
+        return new Promise((resolve, reject) => {
+            this.http.get<User>(`${this.apiUrl}/users/${this.userId}`).subscribe({
+                next: (user) => {
+                    console.log('✅ User loaded:', user);
+                    console.log('   📍 TenantId:', user.tenantId, '(will auto-select in Organization dropdown)');
+                    console.log('   📍 Role:', user.role, '(will auto-select in Role dropdown)');
+                    
+                    // Assign user data - Angular will automatically bind to ngModel
+                    this.user = {
+                        id: user.id,
+                        displayName: user.displayName,
+                        email: user.email,
+                        role: user.role, // This will auto-select in Role dropdown
+                        tenantId: user.tenantId, // This will auto-select in Organization dropdown
+                        isActive: user.isActive
+                    };
+                    
+                    console.log('✅ User object ready for form binding:', this.user);
+                    resolve();
+                },
+                error: (error) => {
+                    console.error('❌ Error loading user:', error);
+                    reject(error);
+                }
+            });
+        });
+    }
+
+    onSave() {
+        if (!this.user) return;
+
+        this.saving = true;
+        this.errorMessage = '';
+
+        const updatePayload = {
+            displayName: this.user.displayName,
+            tenantId: this.user.tenantId
+        };
+
+        console.log('💾 Saving user:', this.userId, updatePayload);
+
+        this.http.put(`${this.apiUrl}/users/${this.userId}`, updatePayload).subscribe({
+            next: (response) => {
+                console.log('✅ User saved successfully:', response);
+                this.saving = false;
+                this.userSaved.emit();
+                this.onClose();
+            },
+            error: (error) => {
+                console.error('❌ Error saving user:', error);
+                this.errorMessage = error.error?.error || 'Failed to save user. Please try again.';
+                this.saving = false;
+            }
+        });
+    }
+
+    onClose() {
+        this.visible = false;
+        this.visibleChange.emit(false);
+        this.user = null;
+        this.errorMessage = '';
+    }
+}

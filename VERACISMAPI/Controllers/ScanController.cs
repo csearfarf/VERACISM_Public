@@ -1,0 +1,451 @@
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using System.Security.Cryptography;
+using System.Text.Json;
+using VERACISMAPI.Models;
+using VERACISMAPI.Services;
+
+namespace VERACISMAPI.Controllers
+{
+  [ApiController]
+  [Route("api/[controller]")]
+  public sealed class ScanController : ControllerBase
+  {
+    private readonly ClamConfig _cfg;
+    private readonly LighthouseConfig _lighthouseConfig;
+    private readonly ILogger<ScanController> _log;
+    private readonly IPdfAnalyzerService _pdfAnalyzer;
+    private readonly IYaraService _yaraService;
+    private readonly IStudentRepository _studentRepo;
+    private readonly IReportRepository _reportRepo;
+    private readonly IScanResultRepository _scanResultRepo;
+    private readonly ILighthouseStorageService _lighthouseStorage;
+    private readonly IUserRepository _userRepo;
+
+    public ScanController(
+      ClamConfig cfg,
+      LighthouseConfig lighthouseConfig,
+      ILogger<ScanController> log,
+      IPdfAnalyzerService pdfAnalyzer,
+      IYaraService yaraService,
+      IStudentRepository studentRepo,
+      IReportRepository reportRepo,
+      IScanResultRepository scanResultRepo,
+      ILighthouseStorageService lighthouseStorage,
+      IUserRepository userRepo)
+    {
+      _cfg = cfg;
+      _lighthouseConfig = lighthouseConfig;
+      _log = log;
+      _pdfAnalyzer = pdfAnalyzer;
+      _yaraService = yaraService;
+      _studentRepo = studentRepo;
+      _reportRepo = reportRepo;
+      _scanResultRepo = scanResultRepo;
+      _lighthouseStorage = lighthouseStorage;
+      _userRepo = userRepo;
+    }
+
+    /// <summary>Simple health check. Verifies clamd responds to PING. Returns current user identity.</summary>
+    [HttpGet("health")]
+    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [Authorize(Policy = "AdminOrTenant")]
+    public async Task<IActionResult> Health(CancellationToken ct)
+    {
+      var isUp = await ClamClient.PingAsync(_cfg, ct);
+
+      // Get current user identity information
+      var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+      var email = User.FindFirst("email")?.Value;
+      var name = User.FindFirst("name")?.Value;
+      var roles = User.FindAll("https://veracism.com/roles").Select(c => c.Value).ToList();
+
+      return isUp
+          ? Ok(new
+          {
+            clamd = "up",
+            user = new
+            {
+              userId,
+              email,
+              name,
+              roles,
+              claims = User.Claims.Select(c => new { c.Type, c.Value }).ToList()
+            }
+          })
+          : Problem("clamd ping failed");
+    }
+
+    /// <summary>Scan uploaded files using ClamAV + YARA + PDF phishing analysis. Stores results in Lighthouse and database.</summary>
+    /// <param name="files">Upload using multipart/form-data. Default key is FILES.</param>
+    /// <param name="studentNumber">Student number (optional)</param>
+    [HttpPost("scan-upload")]
+    [DisableRequestSizeLimit]
+    [RequestFormLimits(MultipartBodyLengthLimit = 209715200)]
+    [Authorize(Policy = "AdminOrTenant")]
+    public async Task<IActionResult> Scan(
+      [FromForm(Name = "FILES")] List<IFormFile> files,
+      [FromForm] string? studentNumber,
+      CancellationToken ct)
+    {
+      if (files is null || files.Count == 0)
+        return BadRequest(new { error = "no files" });
+
+      // Get Auth0 user ID from access token (sub claim)
+      var auth0UserId = User.FindFirst("sub")?.Value
+        ?? User.FindFirst("https://veracism.com/user_id")?.Value
+        ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+      if (string.IsNullOrEmpty(auth0UserId))
+      {
+        _log.LogError("No Auth0 user ID found in token");
+        return Unauthorized(new { error = "Invalid token", message = "User ID not found in authentication token" });
+      }
+
+      // Get the user from database using Auth0UserId
+      var user = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+      if (user == null)
+      {
+        // Try by email as fallback
+        var email = User.FindFirst("https://veracism.com/email")?.Value
+          ?? User.FindFirst("email")?.Value;
+
+        if (!string.IsNullOrEmpty(email))
+        {
+          user = await _userRepo.GetByEmailAsync(email);
+        }
+
+        if (user == null)
+        {
+          _log.LogError("User not found in database: Auth0UserId={Auth0UserId}", auth0UserId);
+          return NotFound(new { error = "User not found in database" });
+        }
+      }
+
+      // Get tenantId from the user record
+      if (user.TenantId == null)
+      {
+        _log.LogError("User does not have a tenant assigned: UserId={UserId}, Email={Email}", user.Id, user.Email);
+        return BadRequest(new { error = "User is not assigned to a tenant", message = "Please contact administrator to assign you to a tenant" });
+      }
+
+      var tenantId = user.TenantId.Value;
+      var currentUserId = user.Id;
+
+      _log.LogInformation("Scan initiated by user: {UserId} ({Email}), TenantId: {TenantId}",
+        currentUserId, user.Email, tenantId);
+
+      // Lookup student if student number is provided
+      Student? student = null;
+      if (!string.IsNullOrWhiteSpace(studentNumber))
+      {
+        student = await _studentRepo.GetByStudentNumberAsync(tenantId, studentNumber);
+        if (student == null)
+        {
+          _log.LogWarning("Student not found: TenantId={TenantId}, StudentNumber={StudentNumber}", tenantId, studentNumber);
+          return BadRequest(new { error = "student_not_found", studentNumber });
+        }
+        _log.LogInformation("Student found: {StudentId} - {FullName}", student.StudentId, student.FullName);
+      }
+
+      var results = new List<object>(files.Count);
+      var tempFiles = new List<string>();
+
+      try
+      {
+        foreach (var f in files)
+        {
+          if (f.Length == 0 || f.Length > _cfg.MaxFileBytes)
+          {
+            results.Add(new { file = f.FileName, ok = false, reason = "invalid_size" });
+            continue;
+          }
+
+          // Save file temporarily for all scans
+          var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{f.FileName}");
+          tempFiles.Add(tempPath);
+
+          byte[] fileBytes;
+          using (var ms = new MemoryStream())
+          {
+            await f.OpenReadStream().CopyToAsync(ms, ct);
+            fileBytes = ms.ToArray();
+          }
+
+          await System.IO.File.WriteAllBytesAsync(tempPath, fileBytes, ct);
+
+          // Calculate SHA256 hash
+          byte[] sha256Hash;
+          using (var sha256 = SHA256.Create())
+          {
+            sha256Hash = sha256.ComputeHash(fileBytes);
+          }
+
+          // Step 1: ClamAV scan (all files)
+          using var clamStream = new MemoryStream(fileBytes);
+          var clamResult = await ClamClient.ScanPathAsync(clamStream, f.FileName, _cfg, ct);
+          _log.LogInformation("ClamAV scan complete: {FileName}, Infected: {Infected}", f.FileName, clamResult.Infected);
+
+          // Step 2: YARA scan (all files)
+          YaraScanResult? yaraResult = null;
+          try
+          {
+            _log.LogInformation("Running YARA scan: {FileName}", f.FileName);
+            yaraResult = await _yaraService.ScanFileAsync(tempPath, ct);
+            _log.LogInformation("YARA scan complete: {FileName}, Matches: {MatchCount}",
+              f.FileName, yaraResult.Matches.Count);
+          }
+          catch (Exception ex)
+          {
+            _log.LogError(ex, "Error during YARA scan: {FileName}", f.FileName);
+            // Continue even if YARA scan fails
+          }
+
+          // Step 3: PDF phishing analysis (only for PDF files)
+          PdfAnalysisResult? pdfAnalysis = null;
+          if (Path.GetExtension(f.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+          {
+            try
+            {
+              _log.LogInformation("Analyzing PDF for phishing: {FileName}", f.FileName);
+              pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(tempPath);
+              _log.LogInformation("PDF analysis complete: {FileName}, RiskScore: {RiskScore}",
+                f.FileName, pdfAnalysis.RiskScore);
+            }
+            catch (Exception ex)
+            {
+              _log.LogError(ex, "Error analyzing PDF: {FileName}", f.FileName);
+              // Continue even if PDF analysis fails
+            }
+          }
+
+          // Determine threat level
+          var threatLevel = DetermineThreatLevel(clamResult.Infected, yaraResult, pdfAnalysis);
+
+          // Step 4: Create Report record in database
+          var mimeType = f.ContentType ?? "application/octet-stream";
+          var createReportRequest = new CreateReportRequest
+          {
+            TenantId = tenantId,
+            StudentId = student?.StudentId,
+            SourceSystem = "VERACISM_SCAN",
+            Filename = f.FileName,
+            MimeType = mimeType,
+            ByteSize = f.Length,
+            Sha256 = sha256Hash,
+            Status = 1, // Processing
+            CreatedBy = currentUserId
+          };
+
+          var report = await _reportRepo.CreateAsync(createReportRequest);
+          _log.LogInformation("Report created: ReportId={ReportId}, FileName={FileName}", report.ReportId, f.FileName);
+
+          // Step 5: Store scan results in ScanResult table
+          // ClamAV result
+          await _scanResultRepo.CreateAsync(new CreateScanResultRequest
+          {
+            ReportId = report.ReportId,
+            Engine = "clamav",
+            Result = clamResult.Infected ? "infected" : "clean",
+            RuleName = clamResult.Signature,
+            Details = clamResult.Raw
+          });
+
+          // YARA results
+          if (yaraResult != null)
+          {
+            var yaraResultType = yaraResult.IsMatch ? "suspicious" : "clean";
+            var yaraDetails = JsonSerializer.Serialize(new
+            {
+              matches = yaraResult.Matches.Select(m => new
+              {
+                m.RuleName,
+                m.Severity,
+                m.Category,
+                m.Description
+              }).ToList(),
+              rawOutput = yaraResult.RawOutput
+            });
+
+            await _scanResultRepo.CreateAsync(new CreateScanResultRequest
+            {
+              ReportId = report.ReportId,
+              Engine = "yara",
+              Result = yaraResultType,
+              RuleName = yaraResult.Matches.FirstOrDefault()?.RuleName,
+              Details = yaraDetails
+            });
+          }
+
+          // PDF Analysis results
+          if (pdfAnalysis != null)
+          {
+            var pdfResultType = pdfAnalysis.IsSuspicious ? "suspicious" : "clean";
+            var pdfDetails = JsonSerializer.Serialize(new
+            {
+              pdfAnalysis.RiskScore,
+              pdfAnalysis.SuspiciousIndicators,
+              pdfAnalysis.ExtractedUrls,
+              pdfAnalysis.SuspiciousKeywords
+            });
+
+            await _scanResultRepo.CreateAsync(new CreateScanResultRequest
+            {
+              ReportId = report.ReportId,
+              Engine = "pdf_analyzer",
+              Result = pdfResultType,
+              Details = pdfDetails
+            });
+          }
+
+          // Step 6: Upload to Lighthouse encrypted storage if clean or low threat
+          string? lighthouseCid = null;
+          if (threatLevel == "SAFE" || threatLevel == "LOW")
+          {
+            try
+            {
+              _log.LogInformation("Uploading encrypted to Lighthouse: {FileName}", f.FileName);
+
+              // Upload to encrypted Lighthouse service
+              using var httpClient = new HttpClient();
+              using var content = new MultipartFormDataContent();
+              using var fileContent = new ByteArrayContent(fileBytes);
+              fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mimeType);
+              content.Add(fileContent, "file", f.FileName);
+
+              var uploadUrl = $"{_lighthouseConfig.ServiceUrl}/upload-encrypted";
+              var response = await httpClient.PostAsync(uploadUrl, content, ct);
+
+              if (response.IsSuccessStatusCode)
+              {
+                var responseBody = await response.Content.ReadAsStringAsync(ct);
+                var encryptedResponse = JsonSerializer.Deserialize<LighthouseEncryptedResponse>(responseBody);
+
+                if (encryptedResponse != null && !string.IsNullOrEmpty(encryptedResponse.Cid))
+                {
+                  lighthouseCid = encryptedResponse.Cid;
+
+                  // Update report with CID
+                  await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
+                  _log.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID}", f.FileName, lighthouseCid);
+                }
+                else
+                {
+                  _log.LogError("Invalid response from encryption service: {FileName}", f.FileName);
+                }
+              }
+              else
+              {
+                var errorBody = await response.Content.ReadAsStringAsync(ct);
+                _log.LogError("Encryption service returned error: {StatusCode}, {Error}", response.StatusCode, errorBody);
+              }
+            }
+            catch (Exception ex)
+            {
+              _log.LogError(ex, "Error uploading to encrypted Lighthouse: {FileName}", f.FileName);
+              // Continue even if upload fails
+            }
+          }
+          else
+          {
+            _log.LogWarning("File not uploaded to Lighthouse due to threat level: {FileName}, ThreatLevel: {ThreatLevel}",
+              f.FileName, threatLevel);
+          }
+
+          // Step 7: Finalize the report
+          await _reportRepo.FinalizeAsync(report.ReportId);
+
+          // Build result
+          var result = new
+          {
+            file = f.FileName,
+            reportId = report.ReportId,
+            tenantId = tenantId,
+            studentId = student?.StudentId,
+            studentName = student?.FullName,
+            clamav = new
+            {
+              infected = clamResult.Infected,
+              signature = clamResult.Signature,
+              raw = clamResult.Raw
+            },
+            yara = yaraResult != null ? new
+            {
+              isMatch = yaraResult.IsMatch,
+              matches = yaraResult.Matches.Select(m => new
+              {
+                ruleName = m.RuleName,
+                severity = m.Severity,
+                category = m.Category,
+                description = m.Description
+              }).ToList()
+            } : null,
+            pdfAnalysis = pdfAnalysis != null ? new
+            {
+              isSuspicious = pdfAnalysis.IsSuspicious,
+              riskScore = pdfAnalysis.RiskScore,
+              suspiciousIndicators = pdfAnalysis.SuspiciousIndicators,
+              extractedUrls = pdfAnalysis.ExtractedUrls,
+              suspiciousKeywords = pdfAnalysis.SuspiciousKeywords
+            } : null,
+            threatLevel,
+            lighthouse = new
+            {
+              uploaded = lighthouseCid != null,
+              cid = lighthouseCid
+            },
+            sha256 = Convert.ToHexString(sha256Hash)
+          };
+
+          results.Add(result);
+        }
+
+        return Ok(new { requestId = Guid.NewGuid().ToString("n"), tenantId, results });
+      }
+      finally
+      {
+        // Cleanup temp files
+        foreach (var tempFile in tempFiles)
+        {
+          try
+          {
+            if (System.IO.File.Exists(tempFile))
+              System.IO.File.Delete(tempFile);
+          }
+          catch (Exception ex)
+          {
+            _log.LogWarning(ex, "Failed to delete temp file: {TempFile}", tempFile);
+          }
+        }
+      }
+    }
+
+    /// <summary>Determine overall threat level based on ClamAV, YARA, and PDF analysis</summary>
+    private string DetermineThreatLevel(bool clamInfected, YaraScanResult? yaraResult, PdfAnalysisResult? pdfAnalysis)
+    {
+      // CRITICAL: Known malware detected by ClamAV
+      if (clamInfected)
+        return "CRITICAL";
+
+      // CRITICAL: YARA detected shellcode or critical exploit patterns
+      if (yaraResult?.Matches.Any(m => m.Severity == "CRITICAL") == true)
+        return "CRITICAL";
+
+      // HIGH: YARA detected high-severity threats OR high PDF risk score
+      if (yaraResult?.Matches.Any(m => m.Severity == "HIGH") == true || pdfAnalysis?.RiskScore >= 75)
+        return "HIGH";
+
+      // MEDIUM: YARA detected medium threats OR medium PDF risk score
+      if (yaraResult?.Matches.Any(m => m.Severity == "MEDIUM") == true || pdfAnalysis?.RiskScore >= 50)
+        return "MEDIUM";
+
+      // LOW: Some suspicious indicators
+      if (pdfAnalysis?.RiskScore >= 30)
+        return "LOW";
+
+      // SAFE: No threats detected
+      return "SAFE";
+    }
+  }
+}

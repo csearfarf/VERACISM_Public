@@ -1,0 +1,66 @@
+# ============================================================
+# VERACISM – .gitignore
+# Only commits: VERACISM/ · VERACISMAPI/ · lighthouse-encryption-service/
+# Everything else at the repository root is excluded.
+# ============================================================
+
+# Block everything at the repository root
+/*
+
+# ─── Allow only these three project folders + this file ─────
+!.gitignore
+!VERACISM/
+!VERACISMAPI/
+!lighthouse-encryption-service/
+
+# ─── Secrets & credentials (within the allowed folders) ─────
+VERACISMAPI/appsettings.Development.json
+VERACISMAPI/appsettings.Production.json
+VERACISMAPI/appsettings.Staging.json
+lighthouse-encryption-service/.env
+
+# ─── File types to exclude everywhere ───────────────────────
+**/*.md
+**/*.ps1
+**/*.ps1xml
+**/*.cmd
+**/*.bat
+**/*.sql
+**/*.docx
+**/*.doc
+**/*.xlsx
+**/*.pdf
+
+# ─── Build outputs & dependencies ───────────────────────────
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+VERACISM/frontend/.angular/
+VERACISM/frontend/out-tsc/
+VERACISM/frontend/coverage/
+VERACISM/frontend/tmp/
+VERACISM/frontend/bazel-out/
+lighthouse-encryption-service/uploads/
+
+# ─── IDE & OS ────────────────────────────────────────────────
+**/.vs/
+**/.idea/
+**/.vscode/*
+!**/.vscode/settings.json
+!**/.vscode/tasks.json
+!**/.vscode/launch.json
+!**/.vscode/extensions.json
+**/.history/
+**/.DS_Store
+**/Thumbs.db
+**/Desktop.ini
+
+# ─── Misc ────────────────────────────────────────────────────
+**/*.user
+**/*.suo
+**/*.log
+**/*.tmp
+**/*.bak
+**/*.swp
+~$*
