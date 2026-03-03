@@ -96,12 +96,11 @@ app.get("/view-encrypted/:cid", async (req, res) => {
     // 2) Decrypt the file - try CID directly instead of full URL
     console.log(`[View] Decrypting file...`)
     let decrypted
-    
     try {
       // Method 1: Try with just the CID
       decrypted = await lighthouse.decryptFile(
         cid,
-        keyObject.data.key
+        keyObject.data.key 
       )
     } catch (err) {
       console.log(`[View] Method 1 failed, trying alternative approach...`)
