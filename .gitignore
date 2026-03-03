@@ -21,6 +21,7 @@ lighthouse-encryption-service/.env
 
 # ─── File types to exclude everywhere ───────────────────────
 **/*.md
+!README.md
 **/*.ps1
 **/*.ps1xml
 **/*.cmd
