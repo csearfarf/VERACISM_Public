@@ -51,7 +51,7 @@ import { ButtonModule } from 'primeng/button';
 
             <ng-template #footer>
                 <p-button label="Cancel" icon="pi pi-times" text (click)="hideDialog()" />
-                <p-button label="Save" icon="pi pi-check" (click)="saveTenant()" />
+                <p-button label="Saves" icon="pi pi-check" (click)="saveTenant()" />
             </ng-template>
         </p-dialog>
     `

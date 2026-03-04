@@ -6,7 +6,7 @@ public class User
   public string Auth0UserId { get; set; } = string.Empty;
   public string Email { get; set; } = string.Empty;
   public string? DisplayName { get; set; }
-  public string Role { get; set; } = "tenant";
+  public string Role { get; set; } = "2";
   public string? RoleCode { get; set; }  // Role code from joined Role table
   public bool IsActive { get; set; } = true;
   public DateTime CreatedAt { get; set; }
@@ -36,6 +36,8 @@ public class UpdateUserRequest
   public string? DisplayName { get; set; }
   public bool? IsActive { get; set; }
   public string? RoleCode { get; set; }
+
+  public int? Role { get; set; }
   public string? ProfileImage { get; set; }
   public string? Preferences { get; set; }
   public int? TenantId { get; set; }  // Reverted back to int?

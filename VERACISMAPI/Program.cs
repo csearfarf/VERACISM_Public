@@ -39,6 +39,13 @@ builder.Services.AddHttpClient<IAuth0Service, Auth0Service>();
 // Register HttpClient for LighthouseStorageService
 builder.Services.AddHttpClient<ILighthouseStorageService, LighthouseStorageService>();
 
+// Register typed HttpClient for FilfoxService
+builder.Services.AddHttpClient<IFilfoxService, FilfoxService>(client =>
+{
+    client.BaseAddress = new Uri("https://filfox.info/");
+    client.DefaultRequestHeaders.Add("Accept", "application/json");
+});
+
 // Register Repositories and Services
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<ITenantRepository, TenantRepository>();
@@ -46,6 +53,9 @@ builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddScoped<IStudentRepository, StudentRepository>();
 builder.Services.AddScoped<IReportRepository, ReportRepository>();
 builder.Services.AddScoped<IScanResultRepository, ScanResultRepository>();
+builder.Services.AddScoped<IVerificationLogRepository, VerificationLogRepository>();
+builder.Services.AddScoped<IAuditRepository, AuditRepository>();
+builder.Services.AddScoped<IApiClientRepository, ApiClientRepository>();
 builder.Services.AddScoped<IAuth0Service, Auth0Service>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IPdfAnalyzerService, PdfAnalyzerService>();

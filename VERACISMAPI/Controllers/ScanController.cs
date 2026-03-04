@@ -12,7 +12,6 @@ namespace VERACISMAPI.Controllers
   public sealed class ScanController : ControllerBase
   {
     private readonly ClamConfig _cfg;
-    private readonly LighthouseConfig _lighthouseConfig;
     private readonly ILogger<ScanController> _log;
     private readonly IPdfAnalyzerService _pdfAnalyzer;
     private readonly IYaraService _yaraService;
@@ -21,10 +20,10 @@ namespace VERACISMAPI.Controllers
     private readonly IScanResultRepository _scanResultRepo;
     private readonly ILighthouseStorageService _lighthouseStorage;
     private readonly IUserRepository _userRepo;
+    private readonly IAuditRepository _auditRepo;
 
     public ScanController(
       ClamConfig cfg,
-      LighthouseConfig lighthouseConfig,
       ILogger<ScanController> log,
       IPdfAnalyzerService pdfAnalyzer,
       IYaraService yaraService,
@@ -32,10 +31,10 @@ namespace VERACISMAPI.Controllers
       IReportRepository reportRepo,
       IScanResultRepository scanResultRepo,
       ILighthouseStorageService lighthouseStorage,
-      IUserRepository userRepo)
+      IUserRepository userRepo,
+      IAuditRepository auditRepo)
     {
       _cfg = cfg;
-      _lighthouseConfig = lighthouseConfig;
       _log = log;
       _pdfAnalyzer = pdfAnalyzer;
       _yaraService = yaraService;
@@ -44,6 +43,7 @@ namespace VERACISMAPI.Controllers
       _scanResultRepo = scanResultRepo;
       _lighthouseStorage = lighthouseStorage;
       _userRepo = userRepo;
+      _auditRepo = auditRepo;
     }
 
     /// <summary>Simple health check. Verifies clamd responds to PING. Returns current user identity.</summary>
@@ -307,39 +307,12 @@ namespace VERACISMAPI.Controllers
             {
               _log.LogInformation("Uploading encrypted to Lighthouse: {FileName}", f.FileName);
 
-              // Upload to encrypted Lighthouse service
-              using var httpClient = new HttpClient();
-              using var content = new MultipartFormDataContent();
-              using var fileContent = new ByteArrayContent(fileBytes);
-              fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mimeType);
-              content.Add(fileContent, "file", f.FileName);
+              using var uploadStream = new MemoryStream(fileBytes);
+              var uploadResponse = await _lighthouseStorage.UploadFileAsync(uploadStream, f.FileName, ct);
+              lighthouseCid = uploadResponse.Hash;
 
-              var uploadUrl = $"{_lighthouseConfig.ServiceUrl}/upload-encrypted";
-              var response = await httpClient.PostAsync(uploadUrl, content, ct);
-
-              if (response.IsSuccessStatusCode)
-              {
-                var responseBody = await response.Content.ReadAsStringAsync(ct);
-                var encryptedResponse = JsonSerializer.Deserialize<LighthouseEncryptedResponse>(responseBody);
-
-                if (encryptedResponse != null && !string.IsNullOrEmpty(encryptedResponse.Cid))
-                {
-                  lighthouseCid = encryptedResponse.Cid;
-
-                  // Update report with CID
-                  await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
-                  _log.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID}", f.FileName, lighthouseCid);
-                }
-                else
-                {
-                  _log.LogError("Invalid response from encryption service: {FileName}", f.FileName);
-                }
-              }
-              else
-              {
-                var errorBody = await response.Content.ReadAsStringAsync(ct);
-                _log.LogError("Encryption service returned error: {StatusCode}, {Error}", response.StatusCode, errorBody);
-              }
+              await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
+              _log.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID}", f.FileName, lighthouseCid);
             }
             catch (Exception ex)
             {
@@ -355,6 +328,22 @@ namespace VERACISMAPI.Controllers
 
           // Step 7: Finalize the report
           await _reportRepo.FinalizeAsync(report.ReportId);
+
+          // Fire-and-forget audit event
+          _ = _auditRepo.LogAsync(new CreateAuditEventRequest
+          {
+            TenantId = tenantId,
+            ActorUpn = user.Email ?? auth0UserId,
+            Action = "document.uploaded",
+            EntityType = "Report",
+            EntityId = report.ReportId,
+            MetaJson = JsonSerializer.Serialize(new
+            {
+              filename = f.FileName,
+              threatLevel,
+              cid = lighthouseCid
+            })
+          });
 
           // Build result
           var result = new

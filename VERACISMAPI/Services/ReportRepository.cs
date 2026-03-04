@@ -9,9 +9,10 @@ public interface IReportRepository
     Task<Report?> GetByIdAsync(long reportId);
     Task UpdateCidAsync(long reportId, string cid, string? lighthouseTx = null);
     Task FinalizeAsync(long reportId);
-    Task<List<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20);
-    Task<List<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20);
+    Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20);
+    Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20);
     Task<ReportWithScanResultsResponse?> GetReportWithScanResultsAsync(long reportId);
+    Task<Report?> GetByCidAsync(string cid);
 }
 
 public class ReportRepository : IReportRepository
@@ -55,6 +56,21 @@ public class ReportRepository : IReportRepository
         using var reader = await command.ExecuteReaderAsync();
         await reader.ReadAsync();
         return MapReport(reader);
+    }
+
+    public async Task<Report?> GetByCidAsync(string cid)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        using var command = new SqlCommand(
+            "SELECT TOP 1 * FROM Report WHERE cid = @Cid ORDER BY created_at DESC",
+            connection
+        );
+        command.Parameters.AddWithValue("@Cid", cid);
+
+        using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? MapReport(reader) : null;
     }
 
     public async Task<Report?> GetByIdAsync(long reportId)
@@ -124,16 +140,23 @@ public class ReportRepository : IReportRepository
         };
     }
 
-    public async Task<List<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20)
+    public async Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20)
     {
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
+        int totalCount;
+        using (var countCmd = new SqlCommand("SELECT COUNT(*) FROM Report WHERE tenant_id = @TenantId", connection))
+        {
+            countCmd.Parameters.AddWithValue("@TenantId", tenantId);
+            totalCount = (int)(await countCmd.ExecuteScalarAsync() ?? 0);
+        }
+
         var offset = (page - 1) * pageSize;
 
         using var command = new SqlCommand(
-            @"SELECT 
-                r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size, 
+            @"SELECT
+                r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size,
                 r.sha256, r.cid, r.lighthouse_tx, r.status, r.created_at, r.finalized_at, r.created_by,
                 s.student_number, s.full_name as student_name,
                 u.Email as created_by_email, u.DisplayName as created_by_name,
@@ -152,19 +175,33 @@ public class ReportRepository : IReportRepository
         command.Parameters.AddWithValue("@Offset", offset);
         command.Parameters.AddWithValue("@PageSize", pageSize);
 
-        return await ExecuteReportQueryAsync(command);
+        var reports = await ExecuteReportQueryAsync(command);
+        return new PagedResult<ReportWithScanResultsResponse>
+        {
+            Data = reports,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
     }
 
-    public async Task<List<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20)
+    public async Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20)
     {
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
+        int totalCount;
+        using (var countCmd = new SqlCommand("SELECT COUNT(*) FROM Report WHERE created_by = @CreatedBy", connection))
+        {
+            countCmd.Parameters.AddWithValue("@CreatedBy", createdBy);
+            totalCount = (int)(await countCmd.ExecuteScalarAsync() ?? 0);
+        }
+
         var offset = (page - 1) * pageSize;
 
         using var command = new SqlCommand(
-            @"SELECT 
-                r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size, 
+            @"SELECT
+                r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size,
                 r.sha256, r.cid, r.lighthouse_tx, r.status, r.created_at, r.finalized_at, r.created_by,
                 s.student_number, s.full_name as student_name,
                 u.Email as created_by_email, u.DisplayName as created_by_name,
@@ -183,7 +220,14 @@ public class ReportRepository : IReportRepository
         command.Parameters.AddWithValue("@Offset", offset);
         command.Parameters.AddWithValue("@PageSize", pageSize);
 
-        return await ExecuteReportQueryAsync(command);
+        var reports = await ExecuteReportQueryAsync(command);
+        return new PagedResult<ReportWithScanResultsResponse>
+        {
+            Data = reports,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
     }
 
     public async Task<ReportWithScanResultsResponse?> GetReportWithScanResultsAsync(long reportId)
@@ -304,12 +348,21 @@ public class ReportRepository : IReportRepository
         var pdfResult = scanResults.FirstOrDefault(sr => sr.Engine == "pdf_analyzer");
         if (pdfResult?.Details != null)
         {
-            if (pdfResult.Details.Contains("\"RiskScore\":") && pdfResult.Details.Contains("\"RiskScore\":7") || pdfResult.Details.Contains("\"RiskScore\":8") || pdfResult.Details.Contains("\"RiskScore\":9"))
-                return "HIGH";
-            if (pdfResult.Details.Contains("\"RiskScore\":5") || pdfResult.Details.Contains("\"RiskScore\":6"))
-                return "MEDIUM";
-            if (pdfResult.Details.Contains("\"RiskScore\":3") || pdfResult.Details.Contains("\"RiskScore\":4"))
-                return "LOW";
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(pdfResult.Details);
+                if (doc.RootElement.TryGetProperty("RiskScore", out var riskScoreElement))
+                {
+                    var riskScore = riskScoreElement.GetInt32();
+                    if (riskScore >= 75) return "HIGH";
+                    if (riskScore >= 50) return "MEDIUM";
+                    if (riskScore >= 30) return "LOW";
+                }
+            }
+            catch
+            {
+                // Malformed JSON — skip PDF risk scoring
+            }
         }
 
         return "SAFE";

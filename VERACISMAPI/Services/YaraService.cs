@@ -51,19 +51,12 @@ public class YaraService : IYaraService
         _rulesPath = configuration["Yara:RulesPath"]
             ?? @"d:\UPOU\VERACISM\INSTALLER\YARA\rules\pdf_obfuscated.yar";
 
-        // Validate paths
-        if (!File.Exists(_yaraExePath))
-        {
-            throw new FileNotFoundException($"YARA executable not found: {_yaraExePath}");
-        }
-
-        if (!File.Exists(_rulesPath))
-        {
-            throw new FileNotFoundException($"YARA rules file not found: {_rulesPath}");
-        }
-
-        _logger.LogInformation("YARA Service initialized with exe: {ExePath}, rules: {RulesPath}",
-            _yaraExePath, _rulesPath);
+        if (File.Exists(_yaraExePath) && File.Exists(_rulesPath))
+            _logger.LogInformation("YARA Service initialized with exe: {ExePath}, rules: {RulesPath}",
+                _yaraExePath, _rulesPath);
+        else
+            _logger.LogWarning("YARA not available (exe: {ExePath}, rules: {RulesPath}) — scans will be skipped",
+                _yaraExePath, _rulesPath);
     }
 
     public async Task<YaraScanResult> ScanFileAsync(string filePath, CancellationToken ct = default)
@@ -72,6 +65,12 @@ public class YaraService : IYaraService
 
         try
         {
+            if (!File.Exists(_yaraExePath) || !File.Exists(_rulesPath))
+            {
+                _logger.LogWarning("YARA not available, skipping scan for: {FilePath}", filePath);
+                return result;
+            }
+
             if (!File.Exists(filePath))
             {
                 _logger.LogWarning("File not found for YARA scan: {FilePath}", filePath);

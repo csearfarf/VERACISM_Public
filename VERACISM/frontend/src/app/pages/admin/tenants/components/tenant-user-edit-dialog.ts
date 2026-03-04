@@ -254,10 +254,13 @@ export class TenantUserEditDialog implements OnInit, OnChanges {
             displayName: this.displayName,
             tenantId: this.selectedTenantId,
             roleCode: this.selectedRole,
+            // Ensure role is mapped from selectedRole (code) to roleId (number)
+            role: this.roles.find(r => r.code === this.selectedRole)?.roleId ?? null,
             isActive: this.isActive
         };
 
-        console.log('💾 Saving user:', updatePayload);
+        console.table(updatePayload);
+        alert(`Saving role: ${updatePayload.roleCode} (roleId: ${updatePayload.role})`);
 
         this.http.put(`${this.baseUrl}/Users/${this.userId}`, updatePayload).subscribe({
             next: () => {

@@ -157,12 +157,10 @@ export class TenantsCrudTableWidget implements OnInit {
     }
 
     onEditUser(userId: string) {
-        console.log('✏️ Edit user:', userId);
         this.editUser.emit(userId);
     }
 
     onDeleteUser(userId: string) {
-        console.log('🗑️ Delete user:', userId);
         this.deleteUser.emit(userId);
     }
 

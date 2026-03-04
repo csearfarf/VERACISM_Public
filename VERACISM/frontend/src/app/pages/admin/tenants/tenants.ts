@@ -55,7 +55,7 @@ export class Tenants implements OnInit {
     }
 
     onEditUser(userId: string) {
-        console.log('✏️ Opening edit dialog for user:', userId);
+
         this.selectedUserId = userId;
         this.showEditDialog = true;
     }

@@ -14,19 +14,22 @@ public class UsersController : ControllerBase
   private readonly IAuth0Service _auth0Service;
   private readonly IEmailService _emailService;
   private readonly ILogger<UsersController> _logger;
+  private readonly IConfiguration _configuration;
 
   public UsersController(
       IUserRepository userRepository,
       ITenantRepository tenantRepository,
       IAuth0Service auth0Service,
       IEmailService emailService,
-      ILogger<UsersController> logger)
+      ILogger<UsersController> logger,
+      IConfiguration configuration)
   {
     _userRepository = userRepository;
     _tenantRepository = tenantRepository;
     _auth0Service = auth0Service;
     _emailService = emailService;
     _logger = logger;
+    _configuration = configuration;
   }
 
   /// <summary>
@@ -310,6 +313,8 @@ public class UsersController : ControllerBase
         user.TenantId = request.TenantId;
 
       user.RoleCode = request.RoleCode;
+
+      user.Role = request.Role.ToString();
       user.IsActive = request.IsActive ?? user.IsActive;
 
 
@@ -327,19 +332,19 @@ public class UsersController : ControllerBase
       switch (user.RoleCode)
       {
         case "SUPER_ADMIN":
-          roleid = "rol_7LQBd0OCRqoKMvOD";
+          roleid = _configuration["Auth0:RoleIds:SuperAdmin"] ?? "rol_7LQBd0OCRqoKMvOD";
           break;
 
         case "ADMIN_OFFICE":
-          roleid = "rol_Fq9JucJYbUzdO9Bi";
+          roleid = _configuration["Auth0:RoleIds:AdminOffice"] ?? "rol_Fq9JucJYbUzdO9Bi";
           break;
 
         case "IT_OFFICE":
-          roleid = "rol_pifZv4pLswj3vmK4";
+          roleid = _configuration["Auth0:RoleIds:ItOffice"] ?? "rol_pifZv4pLswj3vmK4";
           break;
 
         case "AUDITOR":
-          roleid = "rol_83EgccQiYR5fwf5r";
+          roleid = _configuration["Auth0:RoleIds:Auditor"] ?? "rol_83EgccQiYR5fwf5r";
           break;
 
         default:
@@ -448,7 +453,9 @@ public class UsersController : ControllerBase
       // Database: 1 = admin, 2 = tenant
       // Auth0: rol_XXXXXXX (Admin), rol_Fq9JucJYbUzdO9Bi (Tenants)
       string roleName = user.Role == "1" ? "Admin" : "Tenants";
-      string roleId = user.Role == "1" ? "rol_7LQBd0OCRqoKMvOD" : "rol_Fq9JucJYbUzdO9Bi"; // Replace rol_XXXXXXX with actual Admin role ID
+      string roleId = user.Role == "1"
+        ? (_configuration["Auth0:RoleIds:SuperAdmin"] ?? "rol_7LQBd0OCRqoKMvOD")
+        : (_configuration["Auth0:RoleIds:AdminOffice"] ?? "rol_Fq9JucJYbUzdO9Bi");
       _logger.LogInformation("User {Email} has role: {Role} → Auth0 Role: {RoleName} ({RoleId})", user.Email, user.Role, roleName, roleId);
 
       // Check if Auth0UserId is still a placeholder (pending|email)

@@ -36,18 +36,38 @@ public class ReportsController : ControllerBase
     {
         try
         {
+            // Enforce tenant isolation: non-admin users may only view their own tenant's reports
+            var isAdmin = User.HasClaim(c =>
+                (c.Type == "https://veracism.com/role" && (c.Value == "admin" || c.Value == "admins")) ||
+                (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+
+            if (!isAdmin)
+            {
+                var auth0UserId = User.FindFirst("sub")?.Value
+                    ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                    ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+                if (string.IsNullOrEmpty(auth0UserId))
+                    return Unauthorized(new { error = "Invalid token" });
+
+                var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+                if (callerUser?.TenantId != tenantId)
+                    return Forbid();
+            }
+
             _logger.LogInformation("Getting reports for tenant: {TenantId}, Page: {Page}, PageSize: {PageSize}",
                 tenantId, page, pageSize);
 
-            var reports = await _reportRepo.GetReportsByTenantIdAsync(tenantId, page, pageSize);
+            var result = await _reportRepo.GetReportsByTenantIdAsync(tenantId, page, pageSize);
 
             return Ok(new
             {
                 tenantId,
                 page,
                 pageSize,
-                count = reports.Count,
-                reports
+                totalCount = result.TotalCount,
+                count = result.Data.Count,
+                reports = result.Data
             });
         }
         catch (Exception ex)
@@ -79,7 +99,7 @@ public class ReportsController : ControllerBase
                 return NotFound(new { error = "User not found" });
             }
 
-            var reports = await _reportRepo.GetReportsByCreatedByAsync(userId, page, pageSize);
+            var result = await _reportRepo.GetReportsByCreatedByAsync(userId, page, pageSize);
 
             return Ok(new
             {
@@ -88,8 +108,9 @@ public class ReportsController : ControllerBase
                 userName = user.DisplayName,
                 page,
                 pageSize,
-                count = reports.Count,
-                reports
+                totalCount = result.TotalCount,
+                count = result.Data.Count,
+                reports = result.Data
             });
         }
         catch (Exception ex)
@@ -142,7 +163,7 @@ public class ReportsController : ControllerBase
             _logger.LogInformation("Getting reports for current user: {UserId} ({Email}), Page: {Page}, PageSize: {PageSize}",
                 user.Id, user.Email, page, pageSize);
 
-            var reports = await _reportRepo.GetReportsByCreatedByAsync(user.Id, page, pageSize);
+            var result = await _reportRepo.GetReportsByCreatedByAsync(user.Id, page, pageSize);
 
             return Ok(new
             {
@@ -151,8 +172,9 @@ public class ReportsController : ControllerBase
                 userName = user.DisplayName,
                 page,
                 pageSize,
-                count = reports.Count,
-                reports
+                totalCount = result.TotalCount,
+                count = result.Data.Count,
+                reports = result.Data
             });
         }
         catch (Exception ex)

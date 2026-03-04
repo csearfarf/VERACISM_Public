@@ -5,6 +5,7 @@ import dotenv from "dotenv"
 import lighthouse from "@lighthouse-web3/sdk"
 import kavach from "@lighthouse-web3/kavach"
 import { Wallet } from "ethers"
+import fs from "fs"
 
 dotenv.config()
 
@@ -15,6 +16,16 @@ app.use(express.json())
 const LIGHTHOUSE_API_KEY = process.env.LIGHTHOUSE_API_KEY
 const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY
 const WALLET_PUBLIC_KEY = process.env.WALLET_PUBLIC_KEY
+const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY
+
+function requireApiKey(req, res, next) {
+  if (!INTERNAL_API_KEY) return next()
+  const key = req.headers["x-api-key"]
+  if (!key || key !== INTERNAL_API_KEY) {
+    return res.status(401).json({ error: "Unauthorized: invalid or missing API key" })
+  }
+  next()
+}
 
 async function getEncryptionJWT() {
   const signer = new Wallet(WALLET_PRIVATE_KEY)
@@ -40,7 +51,11 @@ async function getSignedMessage() {
   }
 }
 
-app.post("/upload-encrypted", upload.single("file"), async (req, res) => {
+app.get("/health", (req, res) => {
+  res.json({ status: "ok", service: "lighthouse-encryption-service" })
+})
+
+app.post("/upload-encrypted", requireApiKey, upload.single("file"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "file is required (multipart/form-data, field name 'file')" })
@@ -58,7 +73,7 @@ app.post("/upload-encrypted", upload.single("file"), async (req, res) => {
       jwt
     )
 
-    // result.data[0].Hash is the CID as shown in docs :contentReference[oaicite:3]{index=3}
+    // result.data[0].Hash is the CID as shown in docs
     return res.json({
       cid: result.data[0].Hash,
       name: result.data[0].Name,
@@ -67,10 +82,17 @@ app.post("/upload-encrypted", upload.single("file"), async (req, res) => {
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: "Upload failed", details: err.message })
+  } finally {
+    // Clean up temp file
+    if (req.file?.path) {
+      fs.unlink(req.file.path, (unlinkErr) => {
+        if (unlinkErr) console.warn(`[Upload] Failed to delete temp file: ${req.file.path}`, unlinkErr.message)
+      })
+    }
   }
 })
 
-app.get("/view-encrypted/:cid", async (req, res) => {
+app.get("/view-encrypted/:cid", requireApiKey, async (req, res) => {
   try {
     const cid = req.params.cid
     const filename = req.query.filename || "document"
@@ -93,40 +115,16 @@ app.get("/view-encrypted/:cid", async (req, res) => {
 
     console.log(`[View] Encryption key fetched successfully`)
 
-    // 2) Decrypt the file - try CID directly instead of full URL
+    // 2) Decrypt the file
     console.log(`[View] Decrypting file...`)
-    let decrypted
-    try {
-      // Method 1: Try with just the CID
-      decrypted = await lighthouse.decryptFile(
-        cid,
-        keyObject.data.key 
-      )
-    } catch (err) {
-      console.log(`[View] Method 1 failed, trying alternative approach...`)
-      // Method 2: Try fetching from gateway manually
-      const response = await fetch(`https://gateway.lighthouse.storage/ipfs/${cid}`)
-      if (!response.ok) {
-        throw new Error(`Failed to fetch encrypted file: ${response.status} ${response.statusText}`)
-      }
-      const encryptedData = await response.arrayBuffer()
-      console.log(`[View] Fetched encrypted data, size: ${encryptedData.byteLength} bytes`)
-      
-      // Use Lighthouse's decrypt method with the fetched data
-      const { default: decrypt } = await import('@lighthouse-web3/kavach')
-      const decryptionResult = await decrypt(
-        new Uint8Array(encryptedData),
-        keyObject.data.key
-      )
-      decrypted = decryptionResult
-    }
+    const decrypted = await lighthouse.decryptFile(cid, keyObject.data.key)
 
     console.log(`[View] File decrypted successfully, size: ${decrypted.length} bytes`)
 
     // 3) Determine content type from filename
     const ext = filename.split('.').pop().toLowerCase()
     let contentType = 'application/octet-stream'
-    
+
     if (ext === 'pdf') contentType = 'application/pdf'
     else if (['jpg', 'jpeg'].includes(ext)) contentType = 'image/jpeg'
     else if (ext === 'png') contentType = 'image/png'
@@ -150,15 +148,15 @@ app.get("/view-encrypted/:cid", async (req, res) => {
     res.send(Buffer.from(decrypted))
   } catch (err) {
     console.error('[View] Error:', err.message, err.stack)
-    res.status(500).json({ 
-      error: "View/decrypt failed", 
+    res.status(500).json({
+      error: "View/decrypt failed",
       details: err.message,
       cid: req.params.cid
     })
   }
 })
 
-app.get("/download-encrypted/:cid", async (req, res) => {
+app.get("/download-encrypted/:cid", requireApiKey, async (req, res) => {
   try {
     const cid = req.params.cid
     const filename = req.query.filename || `${cid}.bin`
@@ -181,34 +179,9 @@ app.get("/download-encrypted/:cid", async (req, res) => {
 
     console.log(`[Download] Encryption key fetched successfully`)
 
-    // 2) Decrypt the file - try CID directly instead of full URL
+    // 2) Decrypt the file
     console.log(`[Download] Decrypting file...`)
-    let decrypted
-    
-    try {
-      // Method 1: Try with just the CID
-      decrypted = await lighthouse.decryptFile(
-        cid,
-        keyObject.data.key
-      )
-    } catch (err) {
-      console.log(`[Download] Method 1 failed, trying alternative approach...`)
-      // Method 2: Try fetching from gateway manually
-      const response = await fetch(`https://gateway.lighthouse.storage/ipfs/${cid}`)
-      if (!response.ok) {
-        throw new Error(`Failed to fetch encrypted file: ${response.status} ${response.statusText}`)
-      }
-      const encryptedData = await response.arrayBuffer()
-      console.log(`[Download] Fetched encrypted data, size: ${encryptedData.byteLength} bytes`)
-      
-      // Use Lighthouse's decrypt method with the fetched data
-      const { default: decrypt } = await import('@lighthouse-web3/kavach')
-      const decryptionResult = await decrypt(
-        new Uint8Array(encryptedData),
-        keyObject.data.key
-      )
-      decrypted = decryptionResult
-    }
+    const decrypted = await lighthouse.decryptFile(cid, keyObject.data.key)
 
     console.log(`[Download] File decrypted successfully, size: ${decrypted.length} bytes`)
 
@@ -223,8 +196,8 @@ app.get("/download-encrypted/:cid", async (req, res) => {
     res.send(Buffer.from(decrypted))
   } catch (err) {
     console.error('[Download] Error:', err.message, err.stack)
-    res.status(500).json({ 
-      error: "Download/decrypt failed", 
+    res.status(500).json({
+      error: "Download/decrypt failed",
       details: err.message,
       cid: req.params.cid
     })
@@ -233,9 +206,14 @@ app.get("/download-encrypted/:cid", async (req, res) => {
 
 
 const port = process.env.PORT || 4001
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`Lighthouse encryption service listening on port ${port}`)
 })
 
-
-
+process.on("SIGTERM", () => {
+  console.log("SIGTERM received, shutting down gracefully...")
+  server.close(() => {
+    console.log("Server closed")
+    process.exit(0)
+  })
+})

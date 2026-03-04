@@ -106,7 +106,7 @@ public class EmailService : IEmailService
         try
         {
             var subject = "🎉 Your VERACISM Account is Now Active!";
-            var loginUrl = "http://localhost:4200/login"; // Change to your production URL
+            var loginUrl = $"{_config.FrontendBaseUrl}/login";
 
             var body = $@"
 <!DOCTYPE html>

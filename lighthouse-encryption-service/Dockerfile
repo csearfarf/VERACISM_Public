@@ -29,5 +29,8 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 # Set environment to production
 ENV NODE_ENV=production
 
+# Run as non-root user
+USER node
+
 # Run the application
 CMD ["node", "app.mjs"]

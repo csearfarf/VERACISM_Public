@@ -9,6 +9,8 @@ public interface ITenantRepository
     Task<Tenant?> GetByNameAsync(string name);
     Task<Tenant> CreateAsync(Tenant tenant);
     Task<IEnumerable<Tenant>> GetAllAsync(bool includeInactive = false);
+    Task<Tenant?> UpdateAsync(int tenantId, string? code, string? name);
+    Task<bool> SetStatusAsync(int tenantId, bool isActive);
 }
 
 public class TenantRepository : ITenantRepository
@@ -97,6 +99,42 @@ public class TenantRepository : ITenantRepository
         }
 
         return tenants;
+    }
+
+    public async Task<Tenant?> UpdateAsync(int tenantId, string? code, string? name)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        using var command = new SqlCommand(
+            @"UPDATE Tenant
+              SET code = COALESCE(@Code, code),
+                  name = COALESCE(@Name, name)
+              OUTPUT INSERTED.tenant_id, INSERTED.code, INSERTED.name, INSERTED.is_active, INSERTED.created_at
+              WHERE tenant_id = @TenantId",
+            connection
+        );
+        command.Parameters.AddWithValue("@TenantId", tenantId);
+        command.Parameters.AddWithValue("@Code", (object?)code ?? DBNull.Value);
+        command.Parameters.AddWithValue("@Name", (object?)name ?? DBNull.Value);
+
+        using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? MapTenant(reader) : null;
+    }
+
+    public async Task<bool> SetStatusAsync(int tenantId, bool isActive)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        using var command = new SqlCommand(
+            "UPDATE Tenant SET is_active = @IsActive WHERE tenant_id = @TenantId",
+            connection
+        );
+        command.Parameters.AddWithValue("@TenantId", tenantId);
+        command.Parameters.AddWithValue("@IsActive", isActive);
+
+        return await command.ExecuteNonQueryAsync() > 0;
     }
 
     private Tenant MapTenant(SqlDataReader reader)
