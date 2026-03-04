@@ -259,7 +259,7 @@ export class FileService {
                 });
 
                 return this.http.get<any[]>(
-                    `${this.apiUrl}/users?includeInactive=${includeInactive}`,
+                    `${this.apiUrl}/users/my-tenant?includeInactive=${includeInactive}`,
                     { headers }
                 );
             })

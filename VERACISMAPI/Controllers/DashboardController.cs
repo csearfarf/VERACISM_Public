@@ -7,7 +7,7 @@ using VERACISMAPI.Services;
 namespace VERACISMAPI.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api")]
 public class DashboardController : ControllerBase
 {
     private readonly DatabaseConfig _dbConfig;
@@ -25,7 +25,7 @@ public class DashboardController : ControllerBase
     }
 
     /// <summary>Admin dashboard statistics across all (or one) tenant.</summary>
-    [HttpGet("admin/stats")]
+    [HttpGet("admin/dashboard/stats")]
     [Authorize(Policy = "AdminOnly")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAdminStats(
@@ -46,7 +46,7 @@ public class DashboardController : ControllerBase
     }
 
     /// <summary>Tenant dashboard statistics scoped to the caller's tenant.</summary>
-    [HttpGet("tenant/stats")]
+    [HttpGet("tenant/dashboard/stats")]
     [Authorize(Policy = "TenantOnly")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTenantStats(

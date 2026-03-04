@@ -173,6 +173,36 @@ public class UsersController : ControllerBase
   }
 
   /// <summary>
+  /// Get users scoped to the current user's tenant (AdminOrTenant)
+  /// </summary>
+  [HttpGet("my-tenant")]
+  [Authorize(Policy = "AdminOrTenant")]
+  [ProducesResponseType(typeof(IEnumerable<UserResponse>), StatusCodes.Status200OK)]
+  public async Task<IActionResult> GetMyTenantUsers([FromQuery] bool includeInactive = false)
+  {
+    try
+    {
+      var auth0UserId = User.FindFirst("sub")?.Value
+          ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+      if (string.IsNullOrEmpty(auth0UserId))
+        return Unauthorized(new { error = "Invalid token" });
+
+      var caller = await _userRepository.GetByAuth0UserIdAsync(auth0UserId);
+      if (caller?.TenantId == null)
+        return BadRequest(new { error = "Not assigned to a tenant" });
+
+      var users = await _userRepository.GetAllAsync(includeInactive);
+      var tenantUsers = users.Where(u => u.TenantId == caller.TenantId).Select(MapToUserResponse);
+      return Ok(tenantUsers);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error getting tenant users");
+      return StatusCode(500, new { error = "Failed to retrieve tenant users", details = ex.Message });
+    }
+  }
+
+  /// <summary>
   /// Get all users (Admin only)
   /// </summary>
   [HttpGet]

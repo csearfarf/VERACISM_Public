@@ -6,8 +6,8 @@ namespace VERACISMAPI.Services;
 public interface IAuditRepository
 {
     Task LogAsync(CreateAuditEventRequest request);
-    Task<List<AuditEvent>> GetByTenantAsync(int? tenantId, int page = 1, int pageSize = 50);
-    Task<int> GetCountByTenantAsync(int? tenantId);
+    Task<List<AuditEvent>> GetByTenantAsync(int? tenantId, string? actor, string? action, int page = 1, int pageSize = 50);
+    Task<int> GetCountByTenantAsync(int? tenantId, string? actor, string? action);
 }
 
 public class AuditRepository : IAuditRepository
@@ -53,24 +53,20 @@ public class AuditRepository : IAuditRepository
         }
     }
 
-    public async Task<List<AuditEvent>> GetByTenantAsync(int? tenantId, int page = 1, int pageSize = 50)
+    public async Task<List<AuditEvent>> GetByTenantAsync(int? tenantId, string? actor, string? action, int page = 1, int pageSize = 50)
     {
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
         var offset = (page - 1) * pageSize;
-        var sql = tenantId.HasValue
-            ? @"SELECT audit_id, tenant_id, actor_upn, actor_client, action, entity_type, entity_id, meta_json, occurred_at
-                FROM AuditEvent WHERE tenant_id = @TenantId
-                ORDER BY occurred_at DESC
-                OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY"
-            : @"SELECT audit_id, tenant_id, actor_upn, actor_client, action, entity_type, entity_id, meta_json, occurred_at
-                FROM AuditEvent
+        var where = BuildWhereClause(tenantId, actor, action);
+        var sql = $@"SELECT audit_id, tenant_id, actor_upn, actor_client, action, entity_type, entity_id, meta_json, occurred_at
+                FROM AuditEvent {where}
                 ORDER BY occurred_at DESC
                 OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
 
         using var command = new SqlCommand(sql, connection);
-        if (tenantId.HasValue) command.Parameters.AddWithValue("@TenantId", tenantId.Value);
+        AddWhereParams(command, tenantId, actor, action);
         command.Parameters.AddWithValue("@Offset", offset);
         command.Parameters.AddWithValue("@PageSize", pageSize);
 
@@ -81,19 +77,34 @@ public class AuditRepository : IAuditRepository
         return events;
     }
 
-    public async Task<int> GetCountByTenantAsync(int? tenantId)
+    public async Task<int> GetCountByTenantAsync(int? tenantId, string? actor, string? action)
     {
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
-        var sql = tenantId.HasValue
-            ? "SELECT COUNT(*) FROM AuditEvent WHERE tenant_id = @TenantId"
-            : "SELECT COUNT(*) FROM AuditEvent";
+        var where = BuildWhereClause(tenantId, actor, action);
+        var sql = $"SELECT COUNT(*) FROM AuditEvent {where}";
 
         using var command = new SqlCommand(sql, connection);
-        if (tenantId.HasValue) command.Parameters.AddWithValue("@TenantId", tenantId.Value);
+        AddWhereParams(command, tenantId, actor, action);
 
         return (int)(await command.ExecuteScalarAsync() ?? 0);
+    }
+
+    private static string BuildWhereClause(int? tenantId, string? actor, string? action)
+    {
+        var clauses = new List<string>();
+        if (tenantId.HasValue) clauses.Add("tenant_id = @TenantId");
+        if (!string.IsNullOrEmpty(actor)) clauses.Add("actor_upn LIKE @Actor");
+        if (!string.IsNullOrEmpty(action)) clauses.Add("action = @Action");
+        return clauses.Count > 0 ? "WHERE " + string.Join(" AND ", clauses) : string.Empty;
+    }
+
+    private static void AddWhereParams(SqlCommand command, int? tenantId, string? actor, string? action)
+    {
+        if (tenantId.HasValue) command.Parameters.AddWithValue("@TenantId", tenantId.Value);
+        if (!string.IsNullOrEmpty(actor)) command.Parameters.AddWithValue("@Actor", $"%{actor}%");
+        if (!string.IsNullOrEmpty(action)) command.Parameters.AddWithValue("@Action", action);
     }
 
     private static AuditEvent MapAuditEvent(SqlDataReader reader)

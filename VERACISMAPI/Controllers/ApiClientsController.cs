@@ -6,7 +6,7 @@ using VERACISMAPI.Services;
 namespace VERACISMAPI.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/apiclient")]
 [Authorize(Policy = "AdminOrTenant")]
 public class ApiClientsController : ControllerBase
 {
