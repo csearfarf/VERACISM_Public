@@ -1,34 +1,36 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { UsersToolbarWidget } from './components/userstoolbarwidget';
+import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { MessageModule } from 'primeng/message';
 import { UsersCrudTableWidget } from './components/userscrudtablewidget';
-import { UserDialogWidget } from './components/userdialogwidget';
+import { FileService } from '../../../services/file.service';
 
 @Component({
     selector: 'app-tenant-users',
     standalone: true,
-    imports: [CommonModule, ToastModule, ConfirmDialogModule, UsersToolbarWidget, UsersCrudTableWidget, UserDialogWidget],
+    imports: [CommonModule, ToastModule, ConfirmDialogModule, ProgressSpinnerModule, MessageModule, UsersCrudTableWidget],
     template: `
         <div class="p-4">
             <div class="mb-6">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">User Management</h1>
-                <p class="text-lg text-600 mb-0">Manage users in your tenant account</p>
+                <p class="text-lg text-600 mb-0">View users in your tenant account</p>
             </div>
 
-            <app-users-toolbar-widget (inviteUser)="openNew()" />
-            <app-users-crud-table-widget [users]="users" (editUser)="editUser($event)" (deleteUser)="deleteUser($event)" />
-        </div>
+            <div *ngIf="loading" class="flex justify-center py-8">
+                <p-progressSpinner strokeWidth="4" />
+            </div>
 
-        <app-user-dialog-widget 
-            [(visible)]="userDialog" 
-            [user]="user" 
-            [submitted]="submitted"
-            (onSave)="saveUser($event)" 
-            (onHide)="hideDialog()" 
-        />
+            <p-message *ngIf="errorMessage && !loading" severity="error" [text]="errorMessage" styleClass="mb-4 w-full" />
+
+            <app-users-crud-table-widget
+                *ngIf="!loading && !errorMessage"
+                [users]="users"
+                (toggleStatus)="toggleUserStatus($event)"
+            />
+        </div>
 
         <p-confirmdialog [style]="{ width: '450px' }" />
         <p-toast />
@@ -36,102 +38,102 @@ import { UserDialogWidget } from './components/userdialogwidget';
     providers: [MessageService, ConfirmationService]
 })
 export class TenantUsers implements OnInit {
-    userDialog: boolean = false;
-    users: any[] = [];
-    user: any = {};
-    submitted: boolean = false;
+    private fileService = inject(FileService);
+    private messageService = inject(MessageService);
+    private confirmationService = inject(ConfirmationService);
 
-    constructor(
-        private messageService: MessageService,
-        private confirmationService: ConfirmationService
-    ) {}
+    users: any[] = [];
+    loading: boolean = false;
+    errorMessage: string = '';
 
     ngOnInit() {
         this.loadUsers();
     }
 
     loadUsers() {
-        this.users = [
-            { name: 'John Smith', email: 'john.smith@stanford.edu', role: 'Admin', status: 'Active', lastLogin: '2 hours ago' },
-            { name: 'Sarah Johnson', email: 'sarah.j@stanford.edu', role: 'Member', status: 'Active', lastLogin: '1 day ago' },
-            { name: 'Mike Davis', email: 'mike.d@stanford.edu', role: 'Member', status: 'Active', lastLogin: '3 days ago' },
-            { name: 'Emily Brown', email: 'emily.b@stanford.edu', role: 'Member', status: 'Disabled', lastLogin: '2 weeks ago' }
-        ];
+        this.loading = true;
+        this.errorMessage = '';
+
+        this.fileService.getTenantUsers().subscribe({
+            next: (users: any[]) => {
+                this.users = users.map((u: any) => ({
+                    id: u.id,
+                    name: u.displayName || u.email,
+                    email: u.email,
+                    role: u.roleCode || this.mapRoleNumber(u.role),
+                    isActive: u.isActive,
+                    status: u.isActive ? 'Active' : 'Inactive',
+                    lastLogin: u.lastLoginAt ? this.formatRelativeTime(u.lastLoginAt) : 'Never',
+                    profileImage: u.profileImage,
+                    tenantName: u.tenantName
+                }));
+                this.loading = false;
+            },
+            error: (error: any) => {
+                console.error('Error loading users:', error);
+                this.errorMessage = 'Failed to load users. You may not have permission to view this list.';
+                this.loading = false;
+            }
+        });
     }
 
-    openNew() {
-        this.user = { status: 'Active', role: 'Member' };
-        this.submitted = false;
-        this.userDialog = true;
-    }
+    toggleUserStatus(user: any) {
+        const action = user.isActive ? 'deactivate' : 'activate';
+        const actionLabel = user.isActive ? 'Deactivate' : 'Activate';
 
-    editUser(user: any) {
-        this.user = { ...user };
-        this.userDialog = true;
-    }
-
-    hideDialog() {
-        this.userDialog = false;
-        this.submitted = false;
-    }
-
-    deleteUser(user: any) {
         this.confirmationService.confirm({
-            message: 'Are you sure you want to delete ' + user.name + '?',
-            header: 'Confirm',
+            message: `Are you sure you want to ${action} ${user.name}?`,
+            header: `Confirm ${actionLabel}`,
             icon: 'pi pi-exclamation-triangle',
             accept: () => {
-                this.users = this.users.filter((val) => val.email !== user.email);
-                this.user = {};
-                this.messageService.add({
-                    severity: 'success',
-                    summary: 'Successful',
-                    detail: 'User Deleted',
-                    life: 3000
+                const obs = user.isActive
+                    ? this.fileService.deactivateUser(user.id)
+                    : this.fileService.activateUser(user.id);
+
+                obs.subscribe({
+                    next: () => {
+                        this.messageService.add({
+                            severity: 'success',
+                            summary: 'Successful',
+                            detail: `User ${actionLabel}d`,
+                            life: 3000
+                        });
+                        this.loadUsers();
+                    },
+                    error: (error: any) => {
+                        console.error(`Error ${action} user:`, error);
+                        this.messageService.add({
+                            severity: 'error',
+                            summary: 'Error',
+                            detail: `Failed to ${action} user`,
+                            life: 3000
+                        });
+                    }
                 });
             }
         });
     }
 
-    saveUser(userData: any) {
-        this.submitted = true;
-
-        if (userData.name?.trim() && userData.email?.trim()) {
-            const existingIndex = this.users.findIndex(u => u.email === userData.email);
-            
-            if (existingIndex > -1 && this.users[existingIndex].email !== this.user.email) {
-                // Email already exists
-                this.messageService.add({
-                    severity: 'error',
-                    summary: 'Error',
-                    detail: 'Email already exists',
-                    life: 3000
-                });
-                return;
-            }
-
-            if (this.user.email && existingIndex > -1) {
-                // Update existing user
-                this.users[existingIndex] = { ...userData, lastLogin: this.users[existingIndex].lastLogin };
-                this.messageService.add({
-                    severity: 'success',
-                    summary: 'Successful',
-                    detail: 'User Updated',
-                    life: 3000
-                });
-            } else {
-                // Create new user
-                this.users.push({ ...userData, lastLogin: 'Never' });
-                this.messageService.add({
-                    severity: 'success',
-                    summary: 'Successful',
-                    detail: 'User Invited',
-                    life: 3000
-                });
-            }
-
-            this.userDialog = false;
-            this.user = {};
+    private mapRoleNumber(role: string): string {
+        switch (role) {
+            case '1': return 'Admin';
+            case '2': return 'Tenant';
+            default: return role || 'Unknown';
         }
+    }
+
+    private formatRelativeTime(dateStr: string): string {
+        const date = new Date(dateStr);
+        const now = new Date();
+        const diffMs = now.getTime() - date.getTime();
+        const diffMins = Math.floor(diffMs / 60000);
+        const diffHours = Math.floor(diffMs / 3600000);
+        const diffDays = Math.floor(diffMs / 86400000);
+
+        if (diffMins < 1) return 'Just now';
+        if (diffMins < 60) return `${diffMins} minute${diffMins > 1 ? 's' : ''} ago`;
+        if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
+        if (diffDays < 30) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
+        return date.toLocaleDateString();
     }
 }

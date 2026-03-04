@@ -23,15 +23,20 @@ export class AppAdminMenu implements OnInit {
             {
                 label: 'Admin',
                 items: [
-                    { 
-                        label: 'Dashboard', 
-                        icon: 'pi pi-fw pi-home', 
-                        routerLink: ['/admin'] 
+                    {
+                        label: 'Dashboard',
+                        icon: 'pi pi-fw pi-home',
+                        routerLink: ['/admin']
                     },
-                    { 
-                        label: 'Tenants', 
-                        icon: 'pi pi-fw pi-users', 
-                        routerLink: ['/admin/tenants'] 
+                    {
+                        label: 'Reports',
+                        icon: 'pi pi-fw pi-file-check',
+                        routerLink: ['/admin/reports']
+                    },
+                    {
+                        label: 'Tenants',
+                        icon: 'pi pi-fw pi-users',
+                        routerLink: ['/admin/tenants']
                     },
                     {
                         label: 'Settings',
@@ -51,6 +56,16 @@ export class AppAdminMenu implements OnInit {
                                 label: 'ClamAV',
                                 icon: 'pi pi-fw pi-virus-slash',
                                 routerLink: ['/admin/settings/clamav']
+                            },
+                            {
+                                label: 'API Keys',
+                                icon: 'pi pi-fw pi-key',
+                                routerLink: ['/admin/settings/apikeys']
+                            },
+                            {
+                                label: 'Audit Logs',
+                                icon: 'pi pi-fw pi-file-edit',
+                                routerLink: ['/admin/settings/audit']
                             }
                         ]
                     }

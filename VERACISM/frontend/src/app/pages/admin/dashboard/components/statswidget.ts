@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, Input, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 @Component({
@@ -17,8 +17,7 @@ import { CommonModule } from '@angular/common';
                         <i class="pi pi-cloud-upload text-violet-500 text-xl!"></i>
                     </div>
                 </div>
-                <span class="text-green-500 font-medium">+24% </span>
-                <span class="text-500">since last week</span>
+                <span class="text-500">documents scanned</span>
             </div>
         </div>
 
@@ -33,7 +32,7 @@ import { CommonModule } from '@angular/common';
                         <i class="pi pi-file-check text-green-500 text-xl!"></i>
                     </div>
                 </div>
-                <span class="text-green-500 font-medium">98.5% </span>
+                <span class="text-green-500 font-medium">{{ passRate }}% </span>
                 <span class="text-500">success rate</span>
             </div>
         </div>
@@ -49,7 +48,7 @@ import { CommonModule } from '@angular/common';
                         <i class="pi pi-exclamation-triangle text-red-500 text-xl!"></i>
                     </div>
                 </div>
-                <span class="text-red-500 font-medium">1.5% </span>
+                <span class="text-red-500 font-medium">{{ flagRate }}% </span>
                 <span class="text-500">of total scans</span>
             </div>
         </div>
@@ -65,15 +64,32 @@ import { CommonModule } from '@angular/common';
                         <i class="pi pi-users text-blue-500 text-xl!"></i>
                     </div>
                 </div>
-                <span class="text-green-500 font-medium">+3 </span>
-                <span class="text-500">new this month</span>
+                <span class="text-500">institutions registered</span>
             </div>
         </div>
     `
 })
-export class AdminStatsWidget {
-    totalUploads: number = 15847;
-    passedScans: number = 15609;
-    flaggedScans: number = 238;
-    activeTenants: number = 42;
+export class AdminStatsWidget implements OnChanges {
+    @Input() stats: any = null;
+
+    totalUploads = 15847;
+    passedScans = 15609;
+    flaggedScans = 238;
+    activeTenants = 42;
+    passRate = 98.5;
+    flagRate = 1.5;
+
+    ngOnChanges() {
+        if (!this.stats) return;
+        const tb = this.stats.threatBreakdown || {};
+        this.totalUploads = this.stats.totalDocuments ?? this.totalUploads;
+        this.activeTenants = this.stats.activeTenants ?? this.activeTenants;
+        const flagged = (tb.LOW ?? 0) + (tb.MEDIUM ?? 0) + (tb.HIGH ?? 0) + (tb.CRITICAL ?? 0);
+        const safe = tb.SAFE ?? 0;
+        const total = safe + flagged || 1;
+        this.passedScans = safe;
+        this.flaggedScans = flagged;
+        this.passRate = Math.round((safe / total) * 1000) / 10;
+        this.flagRate = Math.round((flagged / total) * 1000) / 10;
+    }
 }

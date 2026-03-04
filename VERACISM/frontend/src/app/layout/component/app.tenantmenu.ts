@@ -28,15 +28,20 @@ export class AppTenantMenu implements OnInit {
                         icon: 'pi pi-fw pi-home', 
                         routerLink: ['/tenant'] 
                     },
-                    { 
-                        label: 'Files', 
-                        icon: 'pi pi-fw pi-file', 
-                        routerLink: ['/tenant/files'] 
+                    {
+                        label: 'Files',
+                        icon: 'pi pi-fw pi-file',
+                        routerLink: ['/tenant/files']
                     },
-                    { 
-                        label: 'Users', 
-                        icon: 'pi pi-fw pi-users', 
-                        routerLink: ['/tenant/users'] 
+                    {
+                        label: 'Students',
+                        icon: 'pi pi-fw pi-id-card',
+                        routerLink: ['/tenant/students']
+                    },
+                    {
+                        label: 'Users',
+                        icon: 'pi pi-fw pi-users',
+                        routerLink: ['/tenant/users']
                     }
                 ]
             },

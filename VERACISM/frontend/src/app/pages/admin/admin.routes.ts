@@ -4,26 +4,45 @@ import { Tenants } from './tenants/tenants';
 import { AdminSettings } from './settings/settings';
 import { YaraSettings } from './settings/yara/yara-settings';
 import { ClamavSettings } from './settings/clamav/clamav-settings';
+import { AdminReports } from './reports/admin-reports';
+import { AuditSettings } from './settings/audit/audit-settings';
+import { ApiKeysSettings } from './settings/apikeys/api-keys-settings';
 
 export default [
-    { 
-        path: '', 
-        component: AdminDashboard 
+    {
+        path: '',
+        component: AdminDashboard
     },
-    { 
-        path: 'tenants', 
-        component: Tenants 
+    {
+        path: 'reports',
+        component: AdminReports
     },
-    { 
-        path: 'settings', 
-        component: AdminSettings 
+    {
+        path: 'reports/:reportId',
+        loadComponent: () => import('./reports/admin-report-detail').then(m => m.AdminReportDetail)
     },
-    { 
-        path: 'settings/yara', 
-        component: YaraSettings 
+    {
+        path: 'tenants',
+        component: Tenants
     },
-    { 
-        path: 'settings/clamav', 
-        component: ClamavSettings 
+    {
+        path: 'settings',
+        component: AdminSettings
+    },
+    {
+        path: 'settings/yara',
+        component: YaraSettings
+    },
+    {
+        path: 'settings/clamav',
+        component: ClamavSettings
+    },
+    {
+        path: 'settings/audit',
+        component: AuditSettings
+    },
+    {
+        path: 'settings/apikeys',
+        component: ApiKeysSettings
     }
 ] as Routes;

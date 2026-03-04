@@ -1,0 +1,363 @@
+<p-toast />
+
+<app-file-viewer-modal
+    [visible]="showViewerModal"
+    [cid]="report?.cid || ''"
+    [filename]="report?.filename || ''"
+    [mimeType]="report?.mimeType || ''"
+    (onClose)="closeViewer()">
+</app-file-viewer-modal>
+
+<div class="p-4">
+    <!-- Loading -->
+    @if (loading) {
+        <div class="flex items-center justify-center p-8">
+            <p-progressSpinner
+                [style]="{ width: '50px', height: '50px' }"
+                strokeWidth="4">
+            </p-progressSpinner>
+            <span class="ml-3 text-lg text-600">Loading report...</span>
+        </div>
+    }
+
+    <!-- Error -->
+    @if (errorMessage && !loading) {
+        <div class="mb-4">
+            <p-message severity="error" [text]="errorMessage" class="w-full" />
+        </div>
+        <p-button label="Go Back" icon="pi pi-arrow-left" [outlined]="true" (onClick)="goBack()" />
+    }
+
+    <!-- Report Content -->
+    @if (report && !loading) {
+        <!-- Header -->
+        <div class="flex flex-wrap items-center justify-between mb-6 gap-4">
+            <div class="flex items-center gap-4">
+                <p-button
+                    icon="pi pi-arrow-left"
+                    [rounded]="true"
+                    [text]="true"
+                    severity="secondary"
+                    pTooltip="Go back"
+                    (onClick)="goBack()">
+                </p-button>
+                <div>
+                    <h1 class="text-3xl font-bold mb-1 text-900 dark:text-surface-0">{{ report.filename }}</h1>
+                    <p class="text-600 mb-0">Report #{{ report.reportId }}</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <p-tag
+                    [value]="report.threatLevel || 'Pending'"
+                    [severity]="getThreatSeverity(report.threatLevel)"
+                    [style]="{ fontSize: '0.9rem', padding: '0.4rem 0.8rem' }">
+                </p-tag>
+                <p-tag
+                    [value]="report.statusText || 'Unknown'"
+                    [severity]="getStatusSeverity(report.statusText)">
+                </p-tag>
+            </div>
+        </div>
+
+        <!-- Overview Card -->
+        <p-card header="Overview" styleClass="mb-4">
+            <div class="grid grid-cols-12 gap-4">
+                <!-- Left: File metadata -->
+                <div class="col-span-12 lg:col-span-6">
+                    <div class="flex flex-col gap-3">
+                        <div class="flex items-start gap-2">
+                            <span class="font-semibold text-700 min-w-32">Filename:</span>
+                            <span class="text-900">{{ report.filename }}</span>
+                        </div>
+                        <div class="flex items-start gap-2">
+                            <span class="font-semibold text-700 min-w-32">MIME Type:</span>
+                            <span class="text-900">{{ report.mimeType }}</span>
+                        </div>
+                        <div class="flex items-start gap-2">
+                            <span class="font-semibold text-700 min-w-32">File Size:</span>
+                            <span class="text-900">{{ formatBytes(report.byteSize) }}</span>
+                        </div>
+                        <div class="flex items-start gap-2">
+                            <span class="font-semibold text-700 min-w-32">Uploaded By:</span>
+                            <span class="text-900">{{ report.createdByName || '---' }}
+                                @if (report.createdByEmail) {
+                                    <span class="text-500 text-sm">({{ report.createdByEmail }})</span>
+                                }
+                            </span>
+                        </div>
+                        <div class="flex items-start gap-2">
+                            <span class="font-semibold text-700 min-w-32">Upload Date:</span>
+                            <span class="text-900">{{ report.createdAt | date:'medium' }}</span>
+                        </div>
+                        @if (report.finalizedAt) {
+                            <div class="flex items-start gap-2">
+                                <span class="font-semibold text-700 min-w-32">Finalized:</span>
+                                <span class="text-900">{{ report.finalizedAt | date:'medium' }}</span>
+                            </div>
+                        }
+                        @if (report.studentName || report.studentNumber) {
+                            <div class="flex items-start gap-2">
+                                <span class="font-semibold text-700 min-w-32">Student:</span>
+                                <span class="text-900">
+                                    {{ report.studentName || '---' }}
+                                    @if (report.studentNumber) {
+                                        <span class="text-500 text-sm">({{ report.studentNumber }})</span>
+                                    }
+                                </span>
+                            </div>
+                        }
+                        <div class="flex items-start gap-2">
+                            <span class="font-semibold text-700 min-w-32">Source System:</span>
+                            <span class="text-900">{{ report.sourceSystem || '---' }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Hashes + CID + actions -->
+                <div class="col-span-12 lg:col-span-6">
+                    <div class="flex flex-col gap-3">
+                        <div>
+                            <span class="font-semibold text-700 block mb-1">SHA-256 Hash</span>
+                            <code class="text-xs bg-surface-100 dark:bg-surface-700 p-2 border-round block break-all select-all">{{ report.sha256 }}</code>
+                        </div>
+                        <div>
+                            <span class="font-semibold text-700 block mb-1">CID (Content Identifier)</span>
+                            @if (report.cid) {
+                                <div class="flex items-center gap-2">
+                                    <code class="text-xs bg-surface-100 dark:bg-surface-700 p-2 border-round block break-all select-all flex-1">{{ report.cid }}</code>
+                                    <p-button
+                                        icon="pi pi-copy"
+                                        [rounded]="true"
+                                        [text]="true"
+                                        severity="secondary"
+                                        pTooltip="Copy CID"
+                                        (onClick)="copyCid()">
+                                    </p-button>
+                                </div>
+                            } @else {
+                                <span class="text-400">No CID assigned</span>
+                            }
+                        </div>
+                        @if (report.lighthouseTx) {
+                            <div>
+                                <span class="font-semibold text-700 block mb-1">Lighthouse TX</span>
+                                <code class="text-xs bg-surface-100 dark:bg-surface-700 p-2 border-round block break-all select-all">{{ report.lighthouseTx }}</code>
+                            </div>
+                        }
+                        <div class="flex gap-2 mt-2">
+                            @if (report.cid) {
+                                <p-button
+                                    label="View Document"
+                                    icon="pi pi-eye"
+                                    (onClick)="openViewer()"
+                                    [outlined]="true">
+                                </p-button>
+                                <p-button
+                                    label="Verify Page"
+                                    icon="pi pi-external-link"
+                                    (onClick)="openVerifyPage()"
+                                    [outlined]="true"
+                                    severity="secondary">
+                                </p-button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </p-card>
+
+        <!-- Scan Results -->
+        <div class="mb-4">
+            <h2 class="text-2xl font-bold mb-4 text-900 dark:text-surface-0">Scan Results</h2>
+
+            @if (!report.scanResults || report.scanResults.length === 0) {
+                <p-card>
+                    <div class="text-center p-4 text-600">
+                        <i class="pi pi-info-circle text-2xl mb-2"></i>
+                        <p>No scan results available for this report.</p>
+                    </div>
+                </p-card>
+            } @else {
+                <!-- ClamAV Results -->
+                <p-card header="ClamAV Antivirus" styleClass="mb-3">
+                    @if (getClamavResults().length > 0) {
+                        @for (scan of getClamavResults(); track scan.scanId) {
+                            <div class="flex items-center gap-3 mb-2">
+                                <p-tag
+                                    [value]="scan.result === 'CLEAN' ? 'CLEAN' : scan.result"
+                                    [severity]="scan.result === 'CLEAN' ? 'success' : 'danger'">
+                                </p-tag>
+                                <span class="text-700">{{ scan.result }}</span>
+                                @if (scan.ruleName) {
+                                    <span class="text-500 text-sm">Rule: {{ scan.ruleName }}</span>
+                                }
+                                <span class="text-400 text-xs ml-auto">{{ scan.scannedAt | date:'medium' }}</span>
+                            </div>
+                        }
+                    } @else {
+                        <p class="text-600">No ClamAV results</p>
+                    }
+                </p-card>
+
+                <!-- YARA Results -->
+                <p-card header="YARA Rule Matching" styleClass="mb-3">
+                    @if (getYaraResults().length > 0) {
+                        @for (scan of getYaraResults(); track scan.scanId) {
+                            <div class="flex flex-wrap items-center gap-2 mb-2">
+                                <p-tag
+                                    [value]="scan.result"
+                                    [severity]="scan.result === 'CLEAN' || scan.result === 'NO_MATCH' ? 'success' : 'danger'">
+                                </p-tag>
+                                @if (scan.ruleName) {
+                                    <p-tag [value]="scan.ruleName" severity="warning" />
+                                }
+                                @if (scan.details) {
+                                    <span class="text-600 text-sm">{{ scan.details }}</span>
+                                }
+                                <span class="text-400 text-xs ml-auto">{{ scan.scannedAt | date:'medium' }}</span>
+                            </div>
+                        }
+                    } @else {
+                        <p class="text-600">No YARA results</p>
+                    }
+                </p-card>
+
+                <!-- PDF Analysis Results -->
+                <p-card header="PDF Phishing Analysis" styleClass="mb-3">
+                    @if (getPdfAnalysisResults().length > 0) {
+                        @for (scan of getPdfAnalysisResults(); track scan.scanId) {
+                            @if (parsePdfDetails(scan.details); as pdfData) {
+                                <div class="flex flex-col gap-3">
+                                    <div class="flex items-center gap-3">
+                                        <span class="font-semibold text-700">Risk Score:</span>
+                                        <p-tag
+                                            [value]="'Score: ' + (pdfData.riskScore ?? 'N/A')"
+                                            [severity]="(pdfData.riskScore ?? 0) >= 50 ? 'danger' : (pdfData.riskScore ?? 0) >= 25 ? 'warning' : 'success'">
+                                        </p-tag>
+                                        <span class="text-400 text-xs ml-auto">{{ scan.scannedAt | date:'medium' }}</span>
+                                    </div>
+
+                                    @if (pdfData.suspiciousIndicators && pdfData.suspiciousIndicators.length > 0) {
+                                        <div>
+                                            <span class="font-semibold text-700 block mb-2">Suspicious Indicators</span>
+                                            <ul class="list-none p-0 m-0 flex flex-col gap-1">
+                                                @for (indicator of pdfData.suspiciousIndicators; track indicator) {
+                                                    <li class="flex items-center gap-2 text-700">
+                                                        <i class="pi pi-exclamation-triangle text-orange-500 text-sm"></i>
+                                                        {{ indicator }}
+                                                    </li>
+                                                }
+                                            </ul>
+                                        </div>
+                                    }
+
+                                    @if (pdfData.extractedUrls && pdfData.extractedUrls.length > 0) {
+                                        <div>
+                                            <span class="font-semibold text-700 block mb-2">Extracted URLs</span>
+                                            <ul class="list-none p-0 m-0 flex flex-col gap-1">
+                                                @for (url of pdfData.extractedUrls; track url) {
+                                                    <li class="flex items-center gap-2">
+                                                        <i class="pi pi-link text-blue-500 text-sm"></i>
+                                                        <code class="text-xs text-600 break-all">{{ url }}</code>
+                                                    </li>
+                                                }
+                                            </ul>
+                                        </div>
+                                    }
+
+                                    @if (pdfData.suspiciousKeywords && pdfData.suspiciousKeywords.length > 0) {
+                                        <div>
+                                            <span class="font-semibold text-700 block mb-2">Suspicious Keywords</span>
+                                            <div class="flex flex-wrap gap-2">
+                                                @for (keyword of pdfData.suspiciousKeywords; track keyword) {
+                                                    <p-tag [value]="keyword" severity="warning" />
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            } @else {
+                                <div class="flex items-center gap-3 mb-2">
+                                    <p-tag [value]="scan.result" [severity]="scan.result === 'CLEAN' ? 'success' : 'warning'" />
+                                    <span class="text-700">{{ scan.result }}</span>
+                                </div>
+                            }
+                        }
+                    } @else {
+                        <p class="text-600">No PDF analysis results (not a PDF or analysis skipped)</p>
+                    }
+                </p-card>
+            }
+        </div>
+
+        <!-- Verification Log -->
+        <div class="mb-4">
+            <h2 class="text-2xl font-bold mb-4 text-900 dark:text-surface-0">Verification Log</h2>
+
+            @if (!report.cid) {
+                <p-card>
+                    <div class="text-center p-4 text-600">
+                        <i class="pi pi-info-circle text-2xl mb-2"></i>
+                        <p>No CID available -- verification log requires a stored document.</p>
+                    </div>
+                </p-card>
+            } @else if (verificationLoading) {
+                <div class="flex items-center justify-center p-4">
+                    <p-progressSpinner
+                        [style]="{ width: '30px', height: '30px' }"
+                        strokeWidth="4">
+                    </p-progressSpinner>
+                    <span class="ml-2 text-600">Loading verification log...</span>
+                </div>
+            } @else if (verificationError) {
+                <p-message severity="warn" [text]="verificationError" class="w-full" />
+            } @else if (verificationLogs.length === 0) {
+                <p-card>
+                    <div class="text-center p-4 text-600">
+                        <i class="pi pi-info-circle text-2xl mb-2"></i>
+                        <p>No verification records found for this document.</p>
+                    </div>
+                </p-card>
+            } @else {
+                <p-card>
+                    <p-table [value]="verificationLogs" responsiveLayout="scroll">
+                        <ng-template pTemplate="header">
+                            <tr>
+                                <th>Date</th>
+                                <th>Verified By</th>
+                                <th>SHA-256 Match</th>
+                                <th>Blockchain Ref</th>
+                            </tr>
+                        </ng-template>
+                        <ng-template pTemplate="body" let-log>
+                            <tr>
+                                <td>{{ log.verifiedAt | date:'medium' }}</td>
+                                <td>{{ log.verifiedBy || '---' }}</td>
+                                <td>
+                                    <p-tag
+                                        [value]="log.isMatch ? 'Match' : 'Mismatch'"
+                                        [severity]="log.isMatch ? 'success' : 'danger'">
+                                    </p-tag>
+                                </td>
+                                <td>
+                                    @if (log.filfoxRef) {
+                                        <a
+                                            [href]="'https://filfox.info/en/message/' + log.filfoxRef"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="text-primary no-underline hover:underline">
+                                            {{ log.filfoxRef | slice:0:16 }}...
+                                            <i class="pi pi-external-link text-xs ml-1"></i>
+                                        </a>
+                                    } @else {
+                                        <span class="text-400">---</span>
+                                    }
+                                </td>
+                            </tr>
+                        </ng-template>
+                    </p-table>
+                </p-card>
+            }
+        </div>
+    }
+</div>

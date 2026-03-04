@@ -1,0 +1,136 @@
+<p-toast />
+<p-confirmdialog [style]="{ width: '450px' }" />
+
+<div class="p-4">
+    <div class="mb-6">
+        <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">Student Management</h1>
+        <p class="text-lg text-600 mb-0">Manage student records in your tenant</p>
+    </div>
+
+    <p-toolbar styleClass="mb-6">
+        <ng-template #start>
+            <p-button label="New Student" icon="pi pi-plus" severity="secondary" (onClick)="openNew()" />
+        </ng-template>
+    </p-toolbar>
+
+    <div *ngIf="loading" class="flex justify-center py-8">
+        <p-progressSpinner strokeWidth="4" />
+    </div>
+
+    <p-message *ngIf="errorMessage && !loading" severity="error" [text]="errorMessage" styleClass="mb-4 w-full" />
+
+    <p-table
+        *ngIf="!loading && !errorMessage"
+        #dt
+        [value]="students"
+        [rows]="pageSize"
+        [totalRecords]="totalCount"
+        [paginator]="true"
+        [lazy]="true"
+        (onLazyLoad)="onLazyLoad($event)"
+        [globalFilterFields]="['studentNumber', 'fullName', 'externalReference']"
+        [tableStyle]="{ 'min-width': '60rem' }"
+        [rowHover]="true"
+        dataKey="studentId"
+        currentPageReportTemplate="Showing {first} to {last} of {totalRecords} students"
+        [showCurrentPageReport]="true"
+        [rowsPerPageOptions]="[10, 20, 50]"
+    >
+        <ng-template #caption>
+            <div class="flex items-center justify-between">
+                <h5 class="m-0">Students</h5>
+                <p-iconfield>
+                    <p-inputicon styleClass="pi pi-search" />
+                    <input pInputText type="text" (input)="onGlobalFilter($event)" placeholder="Search..." />
+                </p-iconfield>
+            </div>
+        </ng-template>
+        <ng-template #header>
+            <tr>
+                <th pSortableColumn="studentNumber" style="min-width:12rem">
+                    Student Number
+                    <p-sortIcon field="studentNumber" />
+                </th>
+                <th pSortableColumn="fullName" style="min-width:16rem">
+                    Full Name
+                    <p-sortIcon field="fullName" />
+                </th>
+                <th pSortableColumn="externalReference" style="min-width:12rem">
+                    External Reference
+                    <p-sortIcon field="externalReference" />
+                </th>
+                <th pSortableColumn="isActive" style="min-width:8rem">
+                    Status
+                    <p-sortIcon field="isActive" />
+                </th>
+                <th pSortableColumn="createdAt" style="min-width:12rem">
+                    Created
+                    <p-sortIcon field="createdAt" />
+                </th>
+                <th style="min-width: 10rem"></th>
+            </tr>
+        </ng-template>
+        <ng-template #body let-student>
+            <tr>
+                <td>{{ student.studentNumber }}</td>
+                <td>{{ student.fullName }}</td>
+                <td>{{ student.externalReference || '-' }}</td>
+                <td>
+                    <p-tag [value]="student.isActive ? 'Active' : 'Inactive'" [severity]="student.isActive ? 'success' : 'danger'" />
+                </td>
+                <td>{{ student.createdAt | date:'medium' }}</td>
+                <td>
+                    <p-button icon="pi pi-pencil" class="mr-2" [rounded]="true" [outlined]="true" (click)="editStudent(student)" />
+                    <p-button icon="pi pi-trash" severity="danger" [rounded]="true" [outlined]="true" (click)="deleteStudent(student)" />
+                </td>
+            </tr>
+        </ng-template>
+        <ng-template #emptymessage>
+            <tr>
+                <td colspan="6" class="text-center py-8 text-600">
+                    No students found. Click "New Student" to add one.
+                </td>
+            </tr>
+        </ng-template>
+    </p-table>
+</div>
+
+<!-- Student Dialog -->
+<p-dialog
+    [(visible)]="studentDialog"
+    [style]="{ width: '500px' }"
+    [header]="editingStudent ? 'Edit Student' : 'New Student'"
+    [modal]="true"
+>
+    <ng-template #content>
+        <div class="flex flex-col gap-6">
+            <div>
+                <label for="studentNumber" class="block font-bold mb-3">Student Number</label>
+                <input
+                    type="text"
+                    pInputText
+                    id="studentNumber"
+                    [(ngModel)]="student.studentNumber"
+                    [disabled]="editingStudent"
+                    autofocus
+                    fluid
+                />
+                <small class="text-red-500" *ngIf="submitted && !student.studentNumber">Student number is required.</small>
+            </div>
+            <div>
+                <label for="fullName" class="block font-bold mb-3">Full Name</label>
+                <input type="text" pInputText id="fullName" [(ngModel)]="student.fullName" fluid />
+                <small class="text-red-500" *ngIf="submitted && !student.fullName">Full name is required.</small>
+            </div>
+            <div>
+                <label for="extRef" class="block font-bold mb-3">External Reference (optional)</label>
+                <input type="text" pInputText id="extRef" [(ngModel)]="student.extRef" fluid />
+            </div>
+        </div>
+    </ng-template>
+
+    <ng-template #footer>
+        <p-button label="Cancel" icon="pi pi-times" text (click)="hideDialog()" />
+        <p-button label="Save" icon="pi pi-check" [loading]="saving" (click)="saveStudent()" />
+    </ng-template>
+</p-dialog>

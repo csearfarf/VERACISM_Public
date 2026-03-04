@@ -1,123 +1,78 @@
-import { Component, inject } from '@angular/core';
+import { Component, Output, EventEmitter, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { SelectModule } from 'primeng/select';
 import { DatePickerModule } from 'primeng/datepicker';
 import { ButtonModule } from 'primeng/button';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
-import { ToastModule } from 'primeng/toast';
-import { MessageService } from 'primeng/api';
-import { ConfigService } from '../../../../services/config.service';
+import { FileService } from '../../../../services/file.service';
+
+export interface DashboardFilters {
+    from?: string;
+    to?: string;
+    tenantId?: number;
+}
 
 @Component({
     selector: 'app-admin-filters-widget',
     standalone: true,
-    imports: [CommonModule, SelectModule, DatePickerModule, ButtonModule, FormsModule, ToastModule],
-    providers: [MessageService],
+    imports: [CommonModule, SelectModule, DatePickerModule, ButtonModule, FormsModule],
     template: `
-        <p-toast></p-toast>
         <div class="col-span-12">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
-                <div class="flex flex-wrap gap-3 justify-content-center align-items-center " [style]="{'align-items':'center'}">
-                    <div class="flex-1">
-                        <label for="dateRange" class="block mb-2">Date Range</label>
-                        <p-datepicker 
-                            id="dateRange" 
-                            [(ngModel)]="dateRange" 
-                            selectionMode="range" 
+                <div class="flex flex-wrap gap-3" style="align-items: flex-end;">
+                    <div class="flex-1" style="min-width: 200px;">
+                        <label class="block mb-2">Date Range</label>
+                        <p-datepicker
+                            [(ngModel)]="dateRange"
+                            selectionMode="range"
                             [readonlyInput]="true"
                             placeholder="Select date range"
-                            [style]="{'width':'100%'}"></p-datepicker>
+                            styleClass="w-full" />
                     </div>
-                    <div class="flex-1">
-                        <label for="tenant" class="block mb-2">Tenant</label>
-                        <p-select 
-                            id="tenant" 
-                            [options]="tenants" 
-                            [(ngModel)]="selectedTenant" 
+                    <div class="flex-1" style="min-width: 200px;">
+                        <label class="block mb-2">Tenant</label>
+                        <p-select
+                            [options]="tenantOptions"
+                            [(ngModel)]="selectedTenantId"
+                            optionLabel="label"
+                            optionValue="value"
                             placeholder="All Tenants"
-                            [style]="{'width':'100%'}"></p-select>
+                            styleClass="w-full" />
                     </div>
-                    <div class="flex-1">
-                        <label for="fileType" class="block mb-2">File Type</label>
-                        <p-select 
-                            id="fileType" 
-                            [options]="fileTypes" 
-                            [(ngModel)]="selectedFileType" 
-                            placeholder="All Types"
-                            [style]="{'width':'100%'}"></p-select>
-                    </div>
-                    <div class="pt-4">
-                        <button 
-                            pButton 
-                            label="Apply Filters" 
-                            icon="pi pi-filter"
-                            (click)="applyFilters()"
-                            [style]="{'width':'100%'}"
-                            [loading]="isLoading"></button>
+                    <div>
+                        <p-button label="Apply Filters" icon="pi pi-filter" (onClick)="applyFilters()" />
                     </div>
                 </div>
             </div>
         </div>
     `
 })
-export class AdminFiltersWidget {
-    private http = inject(HttpClient);
-    private messageService = inject(MessageService);
+export class AdminFiltersWidget implements OnInit {
+    private fileService = inject(FileService);
+
+    @Output() filtersApplied = new EventEmitter<DashboardFilters>();
 
     dateRange: Date[] = [];
-    selectedTenant: any;
-    selectedFileType: any;
-    isLoading = false;
+    selectedTenantId: number | null = null;
+    tenantOptions: { label: string; value: number | null }[] = [{ label: 'All Tenants', value: null }];
 
-    tenants: any[] = [
-        { label: 'All Tenants', value: null },
-        { label: 'Stanford University', value: 'stanford' },
-        { label: 'MIT', value: 'mit' }
-    ];
-
-    fileTypes: any[] = [
-        { label: 'All Types', value: null },
-        { label: 'PDF', value: 'pdf' },
-        { label: 'DOCX', value: 'docx' },
-        { label: 'Image', value: 'image' }
-    ];
-
-    /**
-     * Apply filters and call health check API
-     */
-    applyFilters() {
-        this.isLoading = true;
-        console.log('🔍 Applying filters...');
-        console.log('📅 Date Range:', this.dateRange);
-        console.log('👥 Tenant:', this.selectedTenant);
-        console.log('📄 File Type:', this.selectedFileType);
-
-        // Call the health check API
-        const apiUrl = inject(ConfigService).apiUrl;
-        this.http.get<string>(`${apiUrl}/Scan/health`, {
-            responseType: 'text' as 'json'
-        }).subscribe({
-            next: (response) => {
-                this.isLoading = false;
-                console.log('✅ Health check response:', response);
-                this.messageService.add({
-                    severity: 'success',
-                    summary: 'Health Check Passed',
-                    detail: `API is healthy: ${response}`,
-                    life: 3000
-                });
+    ngOnInit() {
+        this.fileService.getTenants().subscribe({
+            next: (tenants: any[]) => {
+                const mapped = tenants.map(t => ({ label: t.name || t.code, value: t.tenantId ?? t.id }));
+                this.tenantOptions = [{ label: 'All Tenants', value: null }, ...mapped];
             },
-            error: (error) => {
-                this.isLoading = false;
-                console.error('❌ Health check failed:', error);
-                this.messageService.add({
-                    severity: 'error',
-                    summary: 'Health Check Failed',
-                    detail: error.message || 'Failed to connect to API',
-                    life: 3000
-                });
-            }
+            error: () => { /* keep default */ }
         });
+    }
+
+    applyFilters() {
+        const filters: DashboardFilters = {};
+        if (this.dateRange?.length === 2) {
+            filters.from = this.dateRange[0].toISOString().split('T')[0];
+            filters.to = this.dateRange[1].toISOString().split('T')[0];
+        }
+        if (this.selectedTenantId) filters.tenantId = this.selectedTenantId;
+        this.filtersApplied.emit(filters);
     }
 }

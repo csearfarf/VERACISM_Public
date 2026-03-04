@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, Input, OnInit, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ChartModule } from 'primeng/chart';
 
@@ -13,60 +13,46 @@ import { ChartModule } from 'primeng/chart';
         </div>
     `
 })
-export class TenantUploadsChartWidget implements OnInit {
+export class TenantUploadsChartWidget implements OnInit, OnChanges {
+    @Input() uploadTrends: any[] = [];
+
     uploadsChartData: any;
     chartOptions: any;
 
-    ngOnInit() {
-        this.initChart();
-    }
+    ngOnInit() { this.buildChart(); }
+    ngOnChanges() { this.buildChart(); }
 
-    initChart() {
+    buildChart() {
         const documentStyle = getComputedStyle(document.documentElement);
         const textColor = documentStyle.getPropertyValue('--text-color');
         const textColorSecondary = documentStyle.getPropertyValue('--text-color-secondary');
         const surfaceBorder = documentStyle.getPropertyValue('--surface-border');
 
+        const labels = this.uploadTrends.length
+            ? this.uploadTrends.map(t => t.date)
+            : ['Week 1', 'Week 2', 'Week 3', 'Week 4'];
+        const data = this.uploadTrends.length
+            ? this.uploadTrends.map(t => t.count)
+            : [850, 920, 980, 1050];
+
         this.uploadsChartData = {
-            labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
-            datasets: [
-                {
-                    label: 'Uploads',
-                    data: [850, 920, 980, 1050],
-                    fill: false,
-                    borderColor: documentStyle.getPropertyValue('--blue-500'),
-                    tension: 0.4
-                }
-            ]
+            labels,
+            datasets: [{
+                label: 'Uploads',
+                data,
+                fill: false,
+                borderColor: documentStyle.getPropertyValue('--blue-500'),
+                tension: 0.4
+            }]
         };
 
         this.chartOptions = {
             maintainAspectRatio: false,
             aspectRatio: 0.6,
-            plugins: {
-                legend: {
-                    labels: {
-                        color: textColor
-                    }
-                }
-            },
+            plugins: { legend: { labels: { color: textColor } } },
             scales: {
-                x: {
-                    ticks: {
-                        color: textColorSecondary
-                    },
-                    grid: {
-                        color: surfaceBorder
-                    }
-                },
-                y: {
-                    ticks: {
-                        color: textColorSecondary
-                    },
-                    grid: {
-                        color: surfaceBorder
-                    }
-                }
+                x: { ticks: { color: textColorSecondary }, grid: { color: surfaceBorder } },
+                y: { ticks: { color: textColorSecondary }, grid: { color: surfaceBorder } }
             }
         };
     }

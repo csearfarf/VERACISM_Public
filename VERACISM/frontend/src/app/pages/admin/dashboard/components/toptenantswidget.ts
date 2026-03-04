@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, Input, OnInit, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ChartModule } from 'primeng/chart';
 
@@ -13,58 +13,49 @@ import { ChartModule } from 'primeng/chart';
         </div>
     `
 })
-export class AdminTopTenantsWidget implements OnInit {
+export class AdminTopTenantsWidget implements OnInit, OnChanges {
+    @Input() topTenants: any[] = [];
+
     topTenantsData: any;
     barChartOptions: any;
 
     ngOnInit() {
-        this.initChart();
+        this.buildChart();
     }
 
-    initChart() {
+    ngOnChanges() {
+        this.buildChart();
+    }
+
+    buildChart() {
         const documentStyle = getComputedStyle(document.documentElement);
         const textColor = documentStyle.getPropertyValue('--text-color');
         const textColorSecondary = documentStyle.getPropertyValue('--text-color-secondary');
         const surfaceBorder = documentStyle.getPropertyValue('--surface-border');
 
+        const labels = this.topTenants.length
+            ? this.topTenants.map(t => t.tenantName)
+            : ['Tenant A', 'Tenant B', 'Tenant C', 'Tenant D', 'Tenant E'];
+        const data = this.topTenants.length
+            ? this.topTenants.map(t => t.uploadCount)
+            : [3500, 3200, 2800, 2500, 2200];
+
         this.topTenantsData = {
-            labels: ['Stanford', 'MIT', 'Harvard', 'Berkeley', 'Yale'],
-            datasets: [
-                {
-                    label: 'Files Uploaded',
-                    backgroundColor: documentStyle.getPropertyValue('--blue-500'),
-                    data: [3500, 3200, 2800, 2500, 2200]
-                }
-            ]
+            labels,
+            datasets: [{
+                label: 'Files Uploaded',
+                backgroundColor: documentStyle.getPropertyValue('--blue-500'),
+                data
+            }]
         };
 
         this.barChartOptions = {
             maintainAspectRatio: false,
             aspectRatio: 0.8,
-            plugins: {
-                legend: {
-                    labels: {
-                        color: textColor
-                    }
-                }
-            },
+            plugins: { legend: { labels: { color: textColor } } },
             scales: {
-                x: {
-                    ticks: {
-                        color: textColorSecondary
-                    },
-                    grid: {
-                        color: surfaceBorder
-                    }
-                },
-                y: {
-                    ticks: {
-                        color: textColorSecondary
-                    },
-                    grid: {
-                        color: surfaceBorder
-                    }
-                }
+                x: { ticks: { color: textColorSecondary }, grid: { color: surfaceBorder } },
+                y: { ticks: { color: textColorSecondary }, grid: { color: surfaceBorder } }
             }
         };
     }

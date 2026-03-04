@@ -12,7 +12,7 @@ import { SettingsCardWidget } from './components/settingscardwidget';
                 <p class="text-lg text-600 mb-5">Configure VERACISM system settings and integrations</p>
             </div>
 
-            <app-settings-card-widget 
+            <app-settings-card-widget
                 class="contents"
                 title="YARA Rules"
                 description="Configure and manage YARA scanning rules"
@@ -21,7 +21,7 @@ import { SettingsCardWidget } from './components/settingscardwidget';
                 bgClass="bg-blue-100 dark:bg-blue-900"
                 routerLink="/admin/settings/yara" />
 
-            <app-settings-card-widget 
+            <app-settings-card-widget
                 class="contents"
                 title="ClamAV"
                 description="Manage antivirus scanning engine"
@@ -30,21 +30,23 @@ import { SettingsCardWidget } from './components/settingscardwidget';
                 bgClass="bg-green-100 dark:bg-green-900"
                 routerLink="/admin/settings/clamav" />
 
-            <app-settings-card-widget 
+            <app-settings-card-widget
                 class="contents"
                 title="API Keys"
                 description="Manage system API keys and access"
                 buttonLabel="Manage"
                 iconClass="pi pi-key text-purple-600 dark:text-purple-300"
-                bgClass="bg-purple-100 dark:bg-purple-900" />
+                bgClass="bg-purple-100 dark:bg-purple-900"
+                routerLink="/admin/settings/apikeys" />
 
-            <app-settings-card-widget 
+            <app-settings-card-widget
                 class="contents"
                 title="Audit Logs"
                 description="View system audit logs and activity"
                 buttonLabel="View Logs"
                 iconClass="pi pi-file-edit text-orange-600 dark:text-orange-300"
-                bgClass="bg-orange-100 dark:bg-orange-900" />
+                bgClass="bg-orange-100 dark:bg-orange-900"
+                routerLink="/admin/settings/audit" />
         </div>
     `
 })

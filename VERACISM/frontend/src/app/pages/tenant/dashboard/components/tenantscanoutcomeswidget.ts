@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, Input, OnInit, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ChartModule } from 'primeng/chart';
 
@@ -9,40 +9,50 @@ import { ChartModule } from 'primeng/chart';
     template: `
         <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round h-full">
             <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Scan Outcomes</h5>
-             <div style="display: flex;height: 300px;justify-content: center;">
+            <div style="display: flex;height: 300px;justify-content: center;">
                 <p-chart type="doughnut" [data]="scanOutcomesData" [options]="pieChartOptions"></p-chart>
             </div>
         </div>
     `
 })
-export class TenantScanOutcomesWidget implements OnInit {
+export class TenantScanOutcomesWidget implements OnInit, OnChanges {
+    @Input() threatBreakdown: any = null;
+
     scanOutcomesData: any;
     pieChartOptions: any;
 
-    ngOnInit() {
-        this.initChart();
-    }
+    ngOnInit() { this.buildChart(); }
+    ngOnChanges() { this.buildChart(); }
 
-    initChart() {
+    buildChart() {
         const documentStyle = getComputedStyle(document.documentElement);
         const textColor = documentStyle.getPropertyValue('--text-color') || '#495057';
-
-        // Try to get CSS variables, fallback to explicit colors
         const greenColor = documentStyle.getPropertyValue('--green-500')?.trim() || '#22c55e';
+        const blueColor = documentStyle.getPropertyValue('--blue-500')?.trim() || '#3b82f6';
+        const yellowColor = documentStyle.getPropertyValue('--yellow-500')?.trim() || '#eab308';
         const redColor = documentStyle.getPropertyValue('--red-500')?.trim() || '#ef4444';
-        const greenHover = documentStyle.getPropertyValue('--green-400')?.trim() || '#4ade80';
-        const redHover = documentStyle.getPropertyValue('--red-400')?.trim() || '#f87171';
+
+        let labels: string[];
+        let data: number[];
+
+        if (this.threatBreakdown) {
+            const tb = this.threatBreakdown;
+            labels = ['SAFE', 'LOW', 'MEDIUM', 'HIGH/CRITICAL'];
+            data = [tb.SAFE ?? 0, tb.LOW ?? 0, tb.MEDIUM ?? 0, (tb.HIGH ?? 0) + (tb.CRITICAL ?? 0)];
+        } else {
+            labels = ['Passed', 'Flagged'];
+            data = [98.5, 1.5];
+        }
 
         this.scanOutcomesData = {
-            labels: ['Passed', 'Flagged'],
-            datasets: [
-                {
-                    data: [98.5, 1.5],
-                    backgroundColor: [greenColor, redColor],
-                    hoverBackgroundColor: [greenHover, redHover],
-                    borderWidth: 0
-                }
-            ]
+            labels,
+            datasets: [{
+                data,
+                backgroundColor: this.threatBreakdown
+                    ? [greenColor, blueColor, yellowColor, redColor]
+                    : [greenColor, redColor],
+                borderWidth: 0
+            }]
         };
 
         this.pieChartOptions = {
@@ -51,21 +61,7 @@ export class TenantScanOutcomesWidget implements OnInit {
             plugins: {
                 legend: {
                     position: 'bottom',
-                    labels: {
-                        usePointStyle: true,
-                        color: textColor,
-                        padding: 20,
-                        font: {
-                            size: 14
-                        }
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function (context: any) {
-                            return context.label + ': ' + context.parsed + '%';
-                        }
-                    }
+                    labels: { usePointStyle: true, color: textColor, padding: 20, font: { size: 14 } }
                 }
             }
         };

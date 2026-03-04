@@ -239,4 +239,295 @@ export class FileService {
             })
         );
     }
+
+    // -------------------------------------------------------
+    // Tenant Users API
+    // -------------------------------------------------------
+
+    /**
+     * Get users for the current user's tenant.
+     * NOTE: Backend GET /api/users is currently AdminOnly.
+     * Needs to be relaxed to AdminOrTenant with tenant isolation
+     * for tenant users to list their own tenant's users.
+     */
+    getTenantUsers(includeInactive: boolean = true): Observable<any[]> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Accept': 'application/json'
+                });
+
+                return this.http.get<any[]>(
+                    `${this.apiUrl}/users?includeInactive=${includeInactive}`,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    /**
+     * Activate a user by ID
+     */
+    activateUser(userId: string): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`
+                });
+
+                return this.http.post<any>(
+                    `${this.apiUrl}/users/${userId}/activate`,
+                    {},
+                    { headers }
+                );
+            })
+        );
+    }
+
+    /**
+     * Deactivate a user by ID
+     */
+    deactivateUser(userId: string): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`
+                });
+
+                return this.http.post<any>(
+                    `${this.apiUrl}/users/${userId}/deactivate`,
+                    {},
+                    { headers }
+                );
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // Students API
+    // -------------------------------------------------------
+
+    /**
+     * Get students for the current user's tenant (paginated)
+     */
+    getStudents(page: number = 1, pageSize: number = 20): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Accept': 'application/json'
+                });
+
+                return this.http.get<any>(
+                    `${this.apiUrl}/students?page=${page}&pageSize=${pageSize}`,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    /**
+     * Create a new student
+     */
+    createStudent(student: { studentNumber: string; fullName: string; extRef?: string | null }): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                });
+
+                return this.http.post<any>(
+                    `${this.apiUrl}/students`,
+                    student,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    /**
+     * Update an existing student
+     */
+    updateStudent(studentId: number, student: { fullName?: string; extRef?: string | null; isActive?: boolean }): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                });
+
+                return this.http.put<any>(
+                    `${this.apiUrl}/students/${studentId}`,
+                    student,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // Tenants API
+    // -------------------------------------------------------
+
+    /**
+     * Get all tenants (admin only)
+     */
+    getTenants(): Observable<any[]> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Accept': 'application/json'
+                });
+
+                return this.http.get<any[]>(
+                    `${this.apiUrl}/Tenants`,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // Report Detail API
+    // -------------------------------------------------------
+
+    /**
+     * Get a single report by ID (admin only)
+     */
+    getReportDetail(reportId: number): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Accept': 'application/json'
+                });
+
+                return this.http.get<any>(
+                    `${this.apiUrl}/Reports/${reportId}`,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // Dashboard Stats API
+    // -------------------------------------------------------
+
+    getDashboardStats(from?: string, to?: string, tenantId?: number): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
+                let url = `${this.apiUrl}/admin/dashboard/stats`;
+                const params: string[] = [];
+                if (from) params.push(`from=${encodeURIComponent(from)}`);
+                if (to) params.push(`to=${encodeURIComponent(to)}`);
+                if (tenantId) params.push(`tenantId=${tenantId}`);
+                if (params.length) url += '?' + params.join('&');
+                return this.http.get<any>(url, { headers });
+            })
+        );
+    }
+
+    getTenantDashboardStats(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
+                return this.http.get<any>(`${this.apiUrl}/tenant/dashboard/stats`, { headers });
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // Admin Actions API
+    // -------------------------------------------------------
+
+    triggerClamavUpdate(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.post<any>(`${this.apiUrl}/admin/clamav/update-signatures`, {}, { headers });
+            })
+        );
+    }
+
+    uploadYaraRuleset(file: File): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                const formData = new FormData();
+                formData.append('file', file, file.name);
+                return this.http.post<any>(`${this.apiUrl}/admin/yara/upload-ruleset`, formData, { headers });
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // Audit Logs API
+    // -------------------------------------------------------
+
+    getAuditLogs(page: number = 1, pageSize: number = 20, tenantId?: number, actor?: string, action?: string): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
+                let url = `${this.apiUrl}/admin/audit?page=${page}&pageSize=${pageSize}`;
+                if (tenantId) url += `&tenantId=${tenantId}`;
+                if (actor) url += `&actor=${encodeURIComponent(actor)}`;
+                if (action) url += `&action=${encodeURIComponent(action)}`;
+                return this.http.get<any>(url, { headers });
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // API Clients API
+    // -------------------------------------------------------
+
+    getApiClients(): Observable<any[]> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
+                return this.http.get<any[]>(`${this.apiUrl}/apiclient`, { headers });
+            })
+        );
+    }
+
+    createApiClient(payload: { name: string; scopes: string[] }): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' });
+                return this.http.post<any>(`${this.apiUrl}/apiclient`, payload, { headers });
+            })
+        );
+    }
+
+    deleteApiClient(clientId: number): Observable<void> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.delete<void>(`${this.apiUrl}/apiclient/${clientId}`, { headers });
+            })
+        );
+    }
+
+    /**
+     * Delete (soft-delete) a student
+     */
+    deleteStudent(studentId: number): Observable<void> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`
+                });
+
+                return this.http.delete<void>(
+                    `${this.apiUrl}/students/${studentId}`,
+                    { headers }
+                );
+            })
+        );
+    }
 }

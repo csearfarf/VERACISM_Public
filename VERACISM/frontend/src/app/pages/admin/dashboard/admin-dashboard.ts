@@ -1,9 +1,10 @@
-import { Component } from '@angular/core';
-import { AdminFiltersWidget } from './components/filterswidget';
+import { Component, OnInit, inject } from '@angular/core';
+import { AdminFiltersWidget, DashboardFilters } from './components/filterswidget';
 import { AdminStatsWidget } from './components/statswidget';
 import { AdminUploadTrendsWidget } from './components/uploadtrendswidget';
 import { AdminScanOutcomesWidget } from './components/scanoutcomeswidget';
 import { AdminTopTenantsWidget } from './components/toptenantswidget';
+import { FileService } from '../../../services/file.service';
 
 @Component({
     selector: 'app-admin-dashboard',
@@ -22,20 +23,49 @@ import { AdminTopTenantsWidget } from './components/toptenantswidget';
                 <p class="text-lg text-600 mb-5">Monitor system-wide activity and tenant usage</p>
             </div>
 
-            <app-admin-filters-widget class="contents" />
-            <app-admin-stats-widget class="contents" />
-            
+            <app-admin-filters-widget class="contents" (filtersApplied)="loadStats($event)" />
+            <app-admin-stats-widget class="contents" [stats]="stats" />
+
             <div class="col-span-12 xl:col-span-8">
-                <app-admin-upload-trends-widget />
+                <app-admin-upload-trends-widget [uploadTrends]="uploadTrends" />
             </div>
             <div class="col-span-12 xl:col-span-4">
-                <app-admin-scan-outcomes-widget />
+                <app-admin-scan-outcomes-widget [threatBreakdown]="threatBreakdown" />
             </div>
-            
+
             <div class="col-span-12">
-                <app-admin-top-tenants-widget />
+                <app-admin-top-tenants-widget [topTenants]="topTenants" />
             </div>
         </div>
     `
 })
-export class AdminDashboard { }
+export class AdminDashboard implements OnInit {
+    private fileService = inject(FileService);
+
+    stats: any = null;
+    uploadTrends: any[] = [];
+    threatBreakdown: any = null;
+    topTenants: any[] = [];
+
+    ngOnInit() {
+        this.loadStats({});
+    }
+
+    loadStats(filters: DashboardFilters) {
+        this.fileService.getDashboardStats(filters.from, filters.to, filters.tenantId).subscribe({
+            next: (data: any) => {
+                this.stats = data;
+                this.uploadTrends = data.uploadTrends ?? [];
+                this.threatBreakdown = data.threatBreakdown ?? null;
+                this.topTenants = data.topTenants ?? [];
+            },
+            error: () => {
+                // Backend endpoint not yet implemented — widgets fall back to hardcoded data
+                this.stats = null;
+                this.uploadTrends = [];
+                this.threatBreakdown = null;
+                this.topTenants = [];
+            }
+        });
+    }
+}

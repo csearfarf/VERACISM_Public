@@ -1,9 +1,10 @@
-import { Component } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { TenantStatsWidget } from './components/tenantstatswidget';
 import { TenantUploadsChartWidget } from './components/tenantuploadschartwidget';
 import { TenantScanOutcomesWidget } from './components/tenantscanoutcomeswidget';
 import { TenantStorageStatusWidget } from './components/tenantstoragestatuswidget';
 import { TenantApiUsageWidget } from './components/tenantapiusagewidget';
+import { FileService } from '../../../services/file.service';
 
 @Component({
     selector: 'app-tenant-dashboard',
@@ -22,15 +23,15 @@ import { TenantApiUsageWidget } from './components/tenantapiusagewidget';
                 <p class="text-lg text-600 mb-5">Overview of your file scanning and verification activity</p>
             </div>
 
-            <app-tenant-stats-widget class="contents" />
-            
+            <app-tenant-stats-widget class="contents" [stats]="stats" />
+
             <div class="col-span-12 xl:col-span-8">
-                <app-tenant-uploads-chart-widget />
+                <app-tenant-uploads-chart-widget [uploadTrends]="uploadTrends" />
             </div>
             <div class="col-span-12 xl:col-span-4">
-                <app-tenant-scan-outcomes-widget />
+                <app-tenant-scan-outcomes-widget [threatBreakdown]="threatBreakdown" />
             </div>
-            
+
             <div class="col-span-12 md:col-span-6">
                 <app-tenant-storage-status-widget />
             </div>
@@ -40,4 +41,26 @@ import { TenantApiUsageWidget } from './components/tenantapiusagewidget';
         </div>
     `
 })
-export class TenantDashboard {}
+export class TenantDashboard implements OnInit {
+    private fileService = inject(FileService);
+
+    stats: any = null;
+    uploadTrends: any[] = [];
+    threatBreakdown: any = null;
+
+    ngOnInit() {
+        this.fileService.getTenantDashboardStats().subscribe({
+            next: (data: any) => {
+                this.stats = data;
+                this.uploadTrends = data.uploadTrends ?? [];
+                this.threatBreakdown = data.threatBreakdown ?? null;
+            },
+            error: () => {
+                // Backend endpoint not yet implemented — widgets fall back to hardcoded data
+                this.stats = null;
+                this.uploadTrends = [];
+                this.threatBreakdown = null;
+            }
+        });
+    }
+}
