@@ -60,7 +60,7 @@ export class TenantStudents implements OnInit {
     totalCount: number = 0;
 
     ngOnInit() {
-        this.loadStudents();
+        // Initial load is driven by the lazy table's onLazyLoad event on first render
     }
 
     loadStudents() {

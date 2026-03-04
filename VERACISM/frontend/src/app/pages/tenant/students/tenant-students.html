@@ -13,15 +13,11 @@
         </ng-template>
     </p-toolbar>
 
-    <div *ngIf="loading" class="flex justify-center py-8">
-        <p-progressSpinner strokeWidth="4" />
-    </div>
-
-    <p-message *ngIf="errorMessage && !loading" severity="error" [text]="errorMessage" styleClass="mb-4 w-full" />
+    <p-message *ngIf="errorMessage" severity="error" [text]="errorMessage" styleClass="mb-4 w-full" />
 
     <p-table
-        *ngIf="!loading && !errorMessage"
         #dt
+        [loading]="loading"
         [value]="students"
         [rows]="pageSize"
         [totalRecords]="totalCount"
