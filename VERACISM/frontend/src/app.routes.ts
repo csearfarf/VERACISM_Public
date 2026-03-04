@@ -90,6 +90,12 @@ export const appRoutes: Routes = [
         loadChildren: () => import('./app/pages/auth/auth.routes')
     },
 
+    // Public document verification (no auth required)
+    {
+        path: 'verify/:cid',
+        loadComponent: () => import('./app/pages/verify/verify').then(m => m.VerifyPage)
+    },
+
     // Access Denied page
     {
         path: 'access',

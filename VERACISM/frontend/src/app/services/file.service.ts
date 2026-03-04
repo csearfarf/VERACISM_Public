@@ -1,9 +1,20 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpHeaders, HttpEvent } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpEvent, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AuthService } from '@auth0/auth0-angular';
 import { switchMap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
+
+export interface VerificationLogEntry {
+    verifyId: number;
+    reportId: number;
+    cidChecked: string;
+    sha256Checked: string;
+    filfoxRef: string | null;
+    isMatch: boolean;
+    verifiedBy: string;
+    verifiedAt: string;
+}
 
 export interface ScanRequest {
     files: File[];
@@ -181,6 +192,29 @@ export class FileService {
                     `${this.apiUrl}/Reports/tenant/${tenantId}?page=${page}&pageSize=${pageSize}`,
                     { headers }
                 );
+            })
+        );
+    }
+
+    /**
+     * Get verification log for a CID (public, no auth required)
+     */
+    getVerificationLog(cid: string): Observable<VerificationLogEntry[]> {
+        return this.http.get<VerificationLogEntry[]>(
+            `${this.apiUrl}/Verify/log/${cid}`
+        );
+    }
+
+    /**
+     * View encrypted file — returns full HttpResponse so caller can read custom headers
+     */
+    viewDocument(cid: string, filename?: string): Observable<HttpResponse<Blob>> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                let url = `${this.apiUrl}/Verify/cid/${cid}`;
+                if (filename) url += `?filename=${encodeURIComponent(filename)}`;
+                return this.http.get(url, { headers, responseType: 'blob', observe: 'response' });
             })
         );
     }

@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Swashbuckle.AspNetCore.SwaggerGen;
 using System.Reflection;
 using System.Security.Claims;
 using VERACISMAPI.Models;
@@ -88,9 +90,8 @@ builder.Services.AddSwaggerGen(o =>
     Description = "Enter your Auth0 JWT token"
   });
 
-  // REMOVE the global security requirement
-  // Instead, let individual endpoints control their security
-  // This allows [AllowAnonymous] to work properly in Swagger
+  // Apply the Bearer security requirement to every operation that has [Authorize]
+  o.OperationFilter<AuthorizeCheckOperationFilter>();
 });
 
 // Add CORS
@@ -216,14 +217,27 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 
+// Serve static files from wwwroot (needed for swagger-auth-fix.js)
+app.UseStaticFiles();
+
 // Swagger in all environments for internal use
 app.UseSwagger();
 app.UseSwaggerUI(c =>
 {
   c.SwaggerEndpoint("/swagger/v1/swagger.json", "ClamavScanApi v1");
-  //c.SwaggerEndpoint("/Veracism/swagger/v1/swagger.json", "ClamavScanApi v1");
-
   c.RoutePrefix = "swagger";
+
+  // Inject the fetch-patch script that fixes the Swagger UI JWT truncation bug.
+  // Swagger UI shortens long tokens with the Unicode ellipsis character (U+2026)
+  // when rendering the Authorize dialog, then accidentally sends that truncated
+  // string as the actual header value, causing:
+  //   TypeError: Cannot convert value … to ByteString (charCode 8230 > 255)
+  // The script below intercepts window.fetch and recovers the full token before
+  // the request is dispatched.
+  c.InjectJavascript("/swagger-auth-fix.js");
+
+  // Keep the token across page refreshes
+  c.EnablePersistAuthorization();
 });
 
 // Enable CORS - MUST be before Authentication and Authorization
@@ -257,3 +271,24 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+public class AuthorizeCheckOperationFilter : IOperationFilter
+{
+    public void Apply(OpenApiOperation operation, OperationFilterContext context)
+    {
+        // Check if the action has the [Authorize] attribute
+        var hasAuthorize = context.MethodInfo.DeclaringType
+            ?.GetCustomAttributes(inherit: true)
+            .Union(context.MethodInfo.GetCustomAttributes(inherit: true))
+            .Any(attr => attr.GetType() == typeof(AuthorizeAttribute)) == true;
+
+        if (hasAuthorize)
+        {
+            operation.Security ??= new List<OpenApiSecurityRequirement>();
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                { new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } }, Array.Empty<string>() }
+            });
+        }
+    }
+}

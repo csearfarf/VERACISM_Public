@@ -6,7 +6,7 @@ import { CommonModule } from '@angular/common';
     standalone: true,
     imports: [CommonModule],
     template: `
-        <div class="py-12 px-6 lg:px-20 mx-0 lg:mx-20 bg-surface-50 dark:bg-surface-900">
+        <div class="py-12 px-6 lg:px-20 mx-0 lg: bg-surface-50 dark:bg-surface-900">
             <div class="text-center mb-12">
                 <h2 class="text-4xl font-bold text-surface-900 dark:text-surface-0 mb-4">
                     How It Works
