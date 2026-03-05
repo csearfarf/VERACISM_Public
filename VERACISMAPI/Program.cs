@@ -191,7 +191,8 @@ builder.Services
           return Task.CompletedTask;
         }
       };
-    });
+    })
+    .AddScheme<VERACISMAPI.Authentication.ApiKeyAuthOptions, VERACISMAPI.Authentication.ApiKeyAuthHandler>("ApiKey", null);
 
 // Add Authorization
 builder.Services.AddAuthorization(options =>
@@ -213,6 +214,10 @@ builder.Services.AddAuthorization(options =>
           context.User.HasClaim(c =>
               (c.Type == "https://veracism.com/role" && (c.Value == "admin" || c.Value == "admins" || c.Value == "tenant" || c.Value == "tenants")) ||
               (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins" || c.Value == "tenant" || c.Value == "tenants")))));
+
+  options.AddPolicy("ApiKeyOnly", policy =>
+      policy.AddAuthenticationSchemes("ApiKey")
+            .RequireAuthenticatedUser());
 });
 
 var app = builder.Build();

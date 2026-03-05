@@ -31,6 +31,14 @@ public class ValidateUserExistsFilter : IAsyncActionFilter
             return;
         }
 
+        // Skip validation for API key authenticated requests (not Auth0 users)
+        var authScheme = context.HttpContext.User.Identity?.AuthenticationType;
+        if (authScheme == "ApiKey")
+        {
+            await next();
+            return;
+        }
+
         // Get Auth0 user ID from claims (try multiple claim types)
         var auth0UserId = context.HttpContext.User.FindFirst("sub")?.Value
             ?? context.HttpContext.User.FindFirst("https://veracism.com/user_id")?.Value

@@ -100,7 +100,7 @@ public class ApiClientsController : ControllerBase
             var ctx = await ResolveTenantAsync(tenantId);
             if (ctx == null) return Unauthorized(new { error = "Invalid token or user not found" });
 
-            var client = await _apiClientRepo.CreateAsync(ctx.Value.tenantId, request);
+            var (client, rawApiKey) = await _apiClientRepo.CreateAsync(ctx.Value.tenantId, request);
 
             _ = _auditRepo.LogAsync(new CreateAuditEventRequest
             {
@@ -112,7 +112,19 @@ public class ApiClientsController : ControllerBase
                 MetaJson = $"{{\"name\":\"{client.Name}\"}}"
             });
 
-            return CreatedAtAction(nameof(GetById), new { id = client.ClientId }, client);
+            var response = new CreateApiClientResponse
+            {
+                ClientId = client.ClientId,
+                TenantId = client.TenantId,
+                Name = client.Name,
+                Scopes = client.Scopes,
+                IsActive = client.IsActive,
+                CreatedAt = client.CreatedAt,
+                ApiKeyPrefix = client.ApiKeyPrefix,
+                ApiKey = rawApiKey
+            };
+
+            return CreatedAtAction(nameof(GetById), new { id = client.ClientId }, response);
         }
         catch (Exception ex)
         {
