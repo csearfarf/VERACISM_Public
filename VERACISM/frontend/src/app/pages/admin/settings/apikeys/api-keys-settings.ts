@@ -143,56 +143,36 @@ const AVAILABLE_SCOPES = [
         <!-- Key reveal dialog — shown once after creation -->
         <p-dialog
             [(visible)]="showKeyDialog"
-            header="API Key Created"
             [modal]="true"
             [closable]="false"
-            [style]="{ width: '540px' }"
+            [draggable]="false"
+            [resizable]="false"
+            [style]="{ width: '500px' }"
         >
-            <ng-template #content>
-                <div class="flex flex-col gap-4">
-                    <!-- Warning banner -->
-                    <div class="flex items-start gap-3 p-4 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-300 dark:border-yellow-700">
-                        <i class="pi pi-exclamation-triangle text-yellow-600 dark:text-yellow-400 text-xl mt-0.5"></i>
-                        <div>
-                            <p class="font-bold text-yellow-800 dark:text-yellow-300 mb-1">Copy this key now</p>
-                            <p class="text-sm text-yellow-700 dark:text-yellow-400 m-0">
-                                This API key will <strong>not be shown again</strong>. Store it securely before closing.
-                            </p>
-                        </div>
-                    </div>
-
-                    <!-- Key display -->
+            <ng-template #header>
+                <div class="flex items-center gap-3">
+                    <i class="pi pi-key text-primary-500 text-2xl"></i>
                     <div>
-                        <label class="block font-bold mb-2 text-900 dark:text-surface-0">Your API Key</label>
-                        <div class="flex gap-2">
-                            <code class="flex-1 block p-3 rounded border border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 text-sm font-mono break-all select-all text-primary-700 dark:text-primary-300">{{ generatedKey }}</code>
-                            <p-button
-                                [icon]="keyCopied ? 'pi pi-check' : 'pi pi-copy'"
-                                [severity]="keyCopied ? 'success' : 'secondary'"
-                                [outlined]="true"
-                                pTooltip="Copy to clipboard"
-                                (click)="copyKey()"
-                                style="flex-shrink:0"
-                            />
-                        </div>
+                        <p class="font-bold text-lg m-0">Your API Key</p>
+                        <p class="text-sm text-600 m-0">Make sure to copy it — this key won't be shown again after closing.</p>
                     </div>
-
-                    <!-- Usage hint -->
-                    <div class="p-3 rounded bg-surface-100 dark:bg-surface-700 border border-surface-200 dark:border-surface-600">
-                        <p class="text-xs text-600 m-0 font-mono">X-API-Key: {{ generatedKey }}</p>
-                    </div>
-
-                    <p class="text-sm text-600 m-0">
-                        Use the <strong>X-API-Key</strong> header in your requests. See <a class="text-primary-500 underline cursor-pointer" href="/docs" target="_blank">API Documentation</a> for examples.
-                    </p>
+                </div>
+            </ng-template>
+            <ng-template #content>
+                <div class="flex gap-2 mt-2">
+                    <code class="flex-1 block p-3 rounded border border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 text-sm font-mono break-all select-all">{{ generatedKey }}</code>
+                    <p-button
+                        [icon]="keyCopied ? 'pi pi-check' : 'pi pi-copy'"
+                        [severity]="keyCopied ? 'success' : 'secondary'"
+                        [outlined]="true"
+                        pTooltip="Copy to clipboard"
+                        (click)="copyKey()"
+                        style="flex-shrink:0"
+                    />
                 </div>
             </ng-template>
             <ng-template #footer>
-                <p-button
-                    label="I've saved my key"
-                    icon="pi pi-check"
-                    (click)="closeKeyDialog()"
-                />
+                <p-button label="Close" icon="pi pi-times" severity="secondary" (click)="closeKeyDialog()" />
             </ng-template>
         </p-dialog>
     `
