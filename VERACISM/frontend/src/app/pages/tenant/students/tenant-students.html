@@ -68,9 +68,9 @@
         </ng-template>
         <ng-template #body let-student>
             <tr>
-                <td>{{ student.studentNumber }}</td>
+                <td>{{ student.studentNumber || '—' }}</td>
                 <td>{{ student.fullName }}</td>
-                <td>{{ student.externalReference || '-' }}</td>
+                <td>{{ student.externalReference || '—' }}</td>
                 <td>
                     <p-tag [value]="student.isActive ? 'Active' : 'Inactive'" [severity]="student.isActive ? 'success' : 'danger'" />
                 </td>

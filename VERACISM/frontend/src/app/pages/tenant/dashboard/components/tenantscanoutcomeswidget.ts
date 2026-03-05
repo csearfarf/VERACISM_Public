@@ -55,7 +55,7 @@ export class TenantScanOutcomesWidget implements OnInit, OnChanges {
 
         this.pieChartOptions = {
             responsive: true,
-            maintainAspectRatio: true,
+            maintainAspectRatio: false,
             plugins: {
                 legend: {
                     position: 'bottom',

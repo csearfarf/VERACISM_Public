@@ -60,7 +60,7 @@ export class AdminScanOutcomesWidget implements OnInit, OnChanges {
 
         this.pieChartOptions = {
             responsive: true,
-            maintainAspectRatio: true,
+            maintainAspectRatio: false,
             plugins: {
                 legend: {
                     position: 'bottom',

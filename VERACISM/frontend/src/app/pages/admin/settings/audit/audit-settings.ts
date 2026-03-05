@@ -66,18 +66,13 @@ import { FileService } from '../../../../services/file.service';
             </div>
 
             <!-- Not available notice -->
-            <p-message *ngIf="notAvailable && !loading" severity="info"
-                text="Audit log feature requires backend implementation (Phase 2.3 — AuditRepository + AuditController). The UI is ready and will display live data once the API endpoint GET /api/admin/audit is implemented."
+            <p-message *ngIf="notAvailable && !loading" severity="error"
+                text="Could not load audit logs. Please try again."
                 styleClass="mb-4 w-full" />
-
-            <!-- Loading -->
-            <div *ngIf="loading" class="flex justify-center py-8">
-                <p-progressSpinner strokeWidth="4" />
-            </div>
 
             <!-- Table -->
             <p-table
-                *ngIf="!loading"
+                [loading]="loading"
                 #dt
                 [value]="logs"
                 [rows]="pageSize"
