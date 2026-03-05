@@ -84,7 +84,7 @@ export class AdminStatsWidget implements OnChanges {
         const tb = this.stats.threatBreakdown || {};
         this.totalUploads = this.stats.totalDocuments ?? this.totalUploads;
         this.activeTenants = this.stats.activeTenants ?? this.activeTenants;
-        const flagged = (tb.LOW ?? 0) + (tb.MEDIUM ?? 0) + (tb.HIGH ?? 0) + (tb.CRITICAL ?? 0);
+        const flagged = (tb.CRITICAL ?? 0) + (tb.SUSPICIOUS ?? 0);
         const safe = tb.SAFE ?? 0;
         const total = safe + flagged || 1;
         this.passedScans = safe;

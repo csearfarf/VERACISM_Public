@@ -37,20 +37,18 @@ export class TenantScanOutcomesWidget implements OnInit, OnChanges {
 
         if (this.threatBreakdown) {
             const tb = this.threatBreakdown;
-            labels = ['SAFE', 'LOW', 'MEDIUM', 'HIGH/CRITICAL'];
-            data = [tb.SAFE ?? 0, tb.LOW ?? 0, tb.MEDIUM ?? 0, (tb.HIGH ?? 0) + (tb.CRITICAL ?? 0)];
+            labels = ['Safe', 'Suspicious', 'Critical'];
+            data = [tb.SAFE ?? 0, tb.SUSPICIOUS ?? 0, tb.CRITICAL ?? 0];
         } else {
-            labels = ['Passed', 'Flagged'];
-            data = [98.5, 1.5];
+            labels = ['Safe', 'Suspicious', 'Critical'];
+            data = [97, 2, 1];
         }
 
         this.scanOutcomesData = {
             labels,
             datasets: [{
                 data,
-                backgroundColor: this.threatBreakdown
-                    ? [greenColor, blueColor, yellowColor, redColor]
-                    : [greenColor, redColor],
+                backgroundColor: [greenColor, yellowColor, redColor],
                 borderWidth: 0
             }]
         };

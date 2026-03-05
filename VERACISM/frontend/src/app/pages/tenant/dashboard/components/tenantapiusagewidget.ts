@@ -1,71 +1,64 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, Input, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ChartModule } from 'primeng/chart';
+import { TagModule } from 'primeng/tag';
+import { TableModule } from 'primeng/table';
 
 @Component({
     selector: 'app-tenant-api-usage-widget',
     standalone: true,
-    imports: [CommonModule, ChartModule],
+    imports: [CommonModule, TagModule, TableModule],
     template: `
         <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
-            <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">API Usage by Key</h5>
-            <p-chart type="bar" [data]="apiUsageData" [options]="barChartOptions" height="300"></p-chart>
+            <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Recent Reports</h5>
+            <p-table [value]="reports" [rows]="10" [tableStyle]="{ 'min-width': '30rem' }" [rowHover]="true">
+                <ng-template #header>
+                    <tr>
+                        <th style="min-width:18rem">Filename</th>
+                        <th style="min-width:10rem">Status</th>
+                        <th style="min-width:12rem">Uploaded</th>
+                    </tr>
+                </ng-template>
+                <ng-template #body let-report>
+                    <tr>
+                        <td class="font-mono text-sm">{{ report.filename }}</td>
+                        <td>
+                            <p-tag [value]="getStatusLabel(report.status)"
+                                   [severity]="getStatusSeverity(report.status)" />
+                        </td>
+                        <td>{{ report.createdAt | date:'mediumDate' }}</td>
+                    </tr>
+                </ng-template>
+                <ng-template #emptymessage>
+                    <tr>
+                        <td colspan="3" class="text-center py-6 text-600">No recent reports.</td>
+                    </tr>
+                </ng-template>
+            </p-table>
         </div>
     `
 })
-export class TenantApiUsageWidget implements OnInit {
-    apiUsageData: any;
-    barChartOptions: any;
+export class TenantApiUsageWidget implements OnChanges {
+    @Input() recentReports: any[] = [];
 
-    ngOnInit() {
-        this.initChart();
+    reports: any[] = [];
+
+    ngOnChanges() {
+        this.reports = this.recentReports ?? [];
     }
 
-    initChart() {
-        const documentStyle = getComputedStyle(document.documentElement);
-        const textColor = documentStyle.getPropertyValue('--text-color');
-        const textColorSecondary = documentStyle.getPropertyValue('--text-color-secondary');
-        const surfaceBorder = documentStyle.getPropertyValue('--surface-border');
+    getStatusLabel(status: number): string {
+        switch (status) {
+            case 1: return 'Processing';
+            case 2: return 'Complete';
+            default: return 'Unknown';
+        }
+    }
 
-        this.apiUsageData = {
-            labels: ['Key-1', 'Key-2', 'Key-3', 'Key-4'],
-            datasets: [
-                {
-                    label: 'API Calls',
-                    backgroundColor: documentStyle.getPropertyValue('--purple-500'),
-                    data: [1200, 980, 750, 450]
-                }
-            ]
-        };
-
-        this.barChartOptions = {
-            maintainAspectRatio: false,
-            aspectRatio: 0.8,
-            plugins: {
-                legend: {
-                    labels: {
-                        color: textColor
-                    }
-                }
-            },
-            scales: {
-                x: {
-                    ticks: {
-                        color: textColorSecondary
-                    },
-                    grid: {
-                        color: surfaceBorder
-                    }
-                },
-                y: {
-                    ticks: {
-                        color: textColorSecondary
-                    },
-                    grid: {
-                        color: surfaceBorder
-                    }
-                }
-            }
-        };
+    getStatusSeverity(status: number): 'success' | 'warn' | 'secondary' {
+        switch (status) {
+            case 1: return 'warn';
+            case 2: return 'success';
+            default: return 'secondary';
+        }
     }
 }

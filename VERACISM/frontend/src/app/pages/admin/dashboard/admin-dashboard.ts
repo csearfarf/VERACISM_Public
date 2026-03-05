@@ -34,7 +34,7 @@ import { FileService } from '../../../services/file.service';
             </div>
 
             <div class="col-span-12">
-                <app-admin-top-tenants-widget [topTenants]="topTenants" />
+                <app-admin-top-tenants-widget [recentReports]="recentReports" />
             </div>
         </div>
     `
@@ -45,7 +45,7 @@ export class AdminDashboard implements OnInit {
     stats: any = null;
     uploadTrends: any[] = [];
     threatBreakdown: any = null;
-    topTenants: any[] = [];
+    recentReports: any[] = [];
 
     ngOnInit() {
         this.loadStats({});
@@ -57,14 +57,14 @@ export class AdminDashboard implements OnInit {
                 this.stats = data;
                 this.uploadTrends = data.uploadTrends ?? [];
                 this.threatBreakdown = data.threatBreakdown ?? null;
-                this.topTenants = data.topTenants ?? [];
+                this.recentReports = data.recentReports ?? [];
             },
             error: () => {
                 // Backend endpoint not yet implemented — widgets fall back to hardcoded data
                 this.stats = null;
                 this.uploadTrends = [];
                 this.threatBreakdown = null;
-                this.topTenants = [];
+                this.recentReports = [];
             }
         });
     }

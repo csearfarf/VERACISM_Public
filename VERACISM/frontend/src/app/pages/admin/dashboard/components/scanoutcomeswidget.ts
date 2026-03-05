@@ -42,24 +42,18 @@ export class AdminScanOutcomesWidget implements OnInit, OnChanges {
 
         if (this.threatBreakdown) {
             const tb = this.threatBreakdown;
-            const safe = tb.SAFE ?? 0;
-            const low = tb.LOW ?? 0;
-            const medium = tb.MEDIUM ?? 0;
-            const highCrit = (tb.HIGH ?? 0) + (tb.CRITICAL ?? 0);
-            labels = ['SAFE', 'LOW', 'MEDIUM', 'HIGH/CRITICAL'];
-            data = [safe, low, medium, highCrit];
+            labels = ['Safe', 'Suspicious', 'Critical'];
+            data = [tb.SAFE ?? 0, tb.SUSPICIOUS ?? 0, tb.CRITICAL ?? 0];
         } else {
-            labels = ['Passed', 'Flagged'];
-            data = [98.5, 1.5];
+            labels = ['Safe', 'Suspicious', 'Critical'];
+            data = [97, 2, 1];
         }
 
         this.scanOutcomesData = {
             labels,
             datasets: [{
                 data,
-                backgroundColor: this.threatBreakdown
-                    ? [greenColor, blueColor, yellowColor, redColor]
-                    : [greenColor, redColor],
+                backgroundColor: [greenColor, yellowColor, redColor],
                 borderWidth: 0
             }]
         };

@@ -36,7 +36,7 @@ import { FileService } from '../../../services/file.service';
                 <app-tenant-storage-status-widget />
             </div>
             <div class="col-span-12 md:col-span-6">
-                <app-tenant-api-usage-widget />
+                <app-tenant-api-usage-widget [recentReports]="recentReports" />
             </div>
         </div>
     `
@@ -47,6 +47,7 @@ export class TenantDashboard implements OnInit {
     stats: any = null;
     uploadTrends: any[] = [];
     threatBreakdown: any = null;
+    recentReports: any[] = [];
 
     ngOnInit() {
         this.fileService.getTenantDashboardStats().subscribe({
@@ -54,12 +55,13 @@ export class TenantDashboard implements OnInit {
                 this.stats = data;
                 this.uploadTrends = data.uploadTrends ?? [];
                 this.threatBreakdown = data.threatBreakdown ?? null;
+                this.recentReports = data.recentReports ?? [];
             },
             error: () => {
-                // Backend endpoint not yet implemented — widgets fall back to hardcoded data
                 this.stats = null;
                 this.uploadTrends = [];
                 this.threatBreakdown = null;
+                this.recentReports = [];
             }
         });
     }

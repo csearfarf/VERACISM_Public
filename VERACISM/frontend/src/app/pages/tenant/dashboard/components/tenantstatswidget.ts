@@ -84,7 +84,7 @@ export class TenantStatsWidget implements OnChanges {
         const tb = this.stats.threatBreakdown || {};
         this.filesUploaded = this.stats.totalDocuments ?? this.filesUploaded;
         this.studentCount = this.stats.totalStudents ?? this.studentCount;
-        const flagged = (tb.LOW ?? 0) + (tb.MEDIUM ?? 0) + (tb.HIGH ?? 0) + (tb.CRITICAL ?? 0);
+        const flagged = (tb.CRITICAL ?? 0) + (tb.SUSPICIOUS ?? 0);
         const safe = tb.SAFE ?? 0;
         const total = safe + flagged || 1;
         this.filesVerified = safe;
