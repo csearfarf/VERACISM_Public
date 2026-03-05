@@ -161,14 +161,15 @@ const AVAILABLE_SCOPES = [
             <ng-template #content>
                 <div class="flex gap-2 mt-2">
                     <code class="flex-1 block p-3 rounded border border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 text-sm font-mono break-all select-all">{{ generatedKey }}</code>
-                    <p-button
-                        [icon]="keyCopied ? 'pi pi-check' : 'pi pi-copy'"
-                        [severity]="keyCopied ? 'success' : 'secondary'"
-                        [outlined]="true"
-                        pTooltip="Copy to clipboard"
-                        (click)="copyKey()"
-                        style="flex-shrink:0"
-                    />
+                    <span style="flex-shrink:0">
+                        <p-button
+                            [icon]="keyCopied ? 'pi pi-check' : 'pi pi-copy'"
+                            [severity]="keyCopied ? 'success' : 'secondary'"
+                            [outlined]="true"
+                            pTooltip="Copy to clipboard"
+                            (click)="copyKey()"
+                        />
+                    </span>
                 </div>
             </ng-template>
             <ng-template #footer>
