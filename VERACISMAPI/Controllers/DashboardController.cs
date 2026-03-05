@@ -130,15 +130,23 @@ public class DashboardController : ControllerBase
     private async Task<object> GetThreatBreakdownAsync(SqlConnection connection, int? tenantId, DateTime? from, DateTime? to)
     {
         using var cmd = new SqlCommand(
-            @"SELECT
-                SUM(CASE WHEN EXISTS(SELECT 1 FROM ScanResult sr WHERE sr.report_id = r.report_id AND sr.engine = 'clamav' AND sr.result = 'infected') THEN 1 ELSE 0 END) AS critical_count,
-                SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM ScanResult sr WHERE sr.report_id = r.report_id AND sr.engine = 'clamav' AND sr.result = 'infected')
-                         AND EXISTS(SELECT 1 FROM ScanResult sr2 WHERE sr2.report_id = r.report_id AND sr2.engine = 'yara' AND sr2.result = 'suspicious') THEN 1 ELSE 0 END) AS suspicious_count,
-                SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM ScanResult sr WHERE sr.report_id = r.report_id AND (sr.result = 'infected' OR sr.result = 'suspicious')) THEN 1 ELSE 0 END) AS clean_count
-              FROM Report r
-              WHERE (@TenantId IS NULL OR r.tenant_id = @TenantId)
-              AND (@From IS NULL OR r.created_at >= @From)
-              AND (@To IS NULL OR r.created_at <= @To)",
+            @"WITH ReportFlags AS (
+                SELECT
+                    r.report_id,
+                    MAX(CASE WHEN sr.engine = 'clamav' AND sr.result = 'infected' THEN 1 ELSE 0 END) AS is_infected,
+                    MAX(CASE WHEN sr.engine = 'yara'   AND sr.result = 'suspicious' THEN 1 ELSE 0 END) AS is_suspicious
+                FROM Report r
+                LEFT JOIN ScanResult sr ON sr.report_id = r.report_id
+                WHERE (@TenantId IS NULL OR r.tenant_id = @TenantId)
+                  AND (@From IS NULL OR r.created_at >= @From)
+                  AND (@To   IS NULL OR r.created_at <= @To)
+                GROUP BY r.report_id
+              )
+              SELECT
+                SUM(CASE WHEN is_infected = 1                          THEN 1 ELSE 0 END) AS critical_count,
+                SUM(CASE WHEN is_infected = 0 AND is_suspicious = 1    THEN 1 ELSE 0 END) AS suspicious_count,
+                SUM(CASE WHEN is_infected = 0 AND is_suspicious = 0    THEN 1 ELSE 0 END) AS clean_count
+              FROM ReportFlags",
             connection);
         cmd.Parameters.AddWithValue("@TenantId", (object?)tenantId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@From", (object?)from ?? DBNull.Value);

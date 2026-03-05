@@ -135,7 +135,7 @@ const AVAILABLE_SCOPES = [
                         <label class="block font-bold mb-2">Scopes</label>
                         <p-multiselect [options]="availableScopes" [(ngModel)]="newScopes"
                             optionLabel="label" optionValue="value"
-                            placeholder="Select permissions" styleClass="w-full" />
+                            placeholder="Select permissions" styleClass="w-full" appendTo="body" />
                         <small class="text-red-500" *ngIf="submitted && !newScopes.length">At least one scope is required.</small>
                     </div>
                 </div>

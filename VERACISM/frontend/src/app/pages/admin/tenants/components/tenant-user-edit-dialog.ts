@@ -86,6 +86,7 @@ interface UserDetail {
                         filterPlaceholder="Search organizations"
                         [style]="{ width: '100%' }"
                         [disabled]="saving"
+                        appendTo="body"
                     ></p-select>
                 </div>
 
@@ -103,6 +104,7 @@ interface UserDetail {
                         filterPlaceholder="Search roles"
                         [style]="{ width: '100%' }"
                         [disabled]="saving"
+                        appendTo="body"
                     ></p-select>
                 </div>
 
