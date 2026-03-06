@@ -1,7 +1,9 @@
 import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { CanActivateFn } from '@angular/router';
+import { of } from 'rxjs';
 import { Auth0AuthService } from '../services/auth0-auth.service';
+import { ApiIntegratorScopeService } from '../services/api-integrator-scope.service';
 import { map, take, switchMap, filter } from 'rxjs/operators';
 
 /**
@@ -133,15 +135,115 @@ export const tenantRoleGuard: CanActivateFn = (route, state) => {
         map(role => {
             console.log('🔒 Tenant Role Guard - User role:', role);
             const normalizedRole = role?.toLowerCase();
-            const isTenant = normalizedRole === 'tenant' || normalizedRole === 'tenants';
+            const isTenantOrIntegrator = normalizedRole === 'tenant' || normalizedRole === 'tenants'
+                || normalizedRole === 'api_integrator' || normalizedRole === 'api_integrators';
 
-            if (!isTenant) {
-                console.log('❌ Not tenant, redirecting to /admin');
+            if (!isTenantOrIntegrator) {
+                console.log('❌ Not tenant or api_integrator, redirecting to /admin');
                 router.navigate(['/admin']); // Redirect non-tenants to admin
                 return false;
             }
-            console.log('✓ Tenant access granted');
+            console.log('✓ Tenant/API Integrator access granted');
             return true;
+        })
+    );
+};
+
+/**
+ * Tenant-Only Guard — Restricts access to routes that only Tenant role users can access.
+ * API Integrators are blocked (e.g. /tenant/users).
+ */
+export const tenantOnlyGuard: CanActivateFn = (route, state) => {
+    const authService = inject(Auth0AuthService);
+    const router = inject(Router);
+
+    return authService.isLoading$.pipe(
+        filter(isLoading => !isLoading),
+        take(1),
+        switchMap(() => authService.getUserRole()),
+        take(1),
+        map(role => {
+            console.log('🔒 Tenant-Only Guard - User role:', role);
+            const normalizedRole = role?.toLowerCase();
+            const isTenantOnly = normalizedRole === 'tenant' || normalizedRole === 'tenants';
+
+            if (!isTenantOnly) {
+                console.log('❌ Not tenant-only role, redirecting to /tenant');
+                router.navigate(['/tenant']);
+                return false;
+            }
+            console.log('✓ Tenant-only access granted');
+            return true;
+        })
+    );
+};
+
+/**
+ * Files Access Guard — /tenant/files
+ * Tenant role: always allowed.
+ * API Integrator: requires read:reports OR write:reports scope.
+ */
+export const filesAccessGuard: CanActivateFn = (route, state) => {
+    const authService = inject(Auth0AuthService);
+    const scopeService = inject(ApiIntegratorScopeService);
+    const router = inject(Router);
+
+    return authService.isLoading$.pipe(
+        filter(loading => !loading),
+        take(1),
+        switchMap(() => authService.getUserRole()),
+        take(1),
+        switchMap(role => {
+            if (role === 'tenant' || role === 'admin') return of(true);
+            if (role !== 'api_integrator') {
+                router.navigate(['/tenant']);
+                return of(false);
+            }
+            return scopeService.hasAnyScope('read:reports', 'write:reports').pipe(
+                take(1),
+                map(allowed => {
+                    if (!allowed) {
+                        console.log('❌ API Integrator lacks reports scope, redirecting to /tenant');
+                        router.navigate(['/tenant']);
+                    }
+                    return allowed;
+                })
+            );
+        })
+    );
+};
+
+/**
+ * Students Access Guard — /tenant/students
+ * Tenant role: always allowed.
+ * API Integrator: requires read:students OR write:students scope.
+ */
+export const studentsAccessGuard: CanActivateFn = (route, state) => {
+    const authService = inject(Auth0AuthService);
+    const scopeService = inject(ApiIntegratorScopeService);
+    const router = inject(Router);
+
+    return authService.isLoading$.pipe(
+        filter(loading => !loading),
+        take(1),
+        switchMap(() => authService.getUserRole()),
+        take(1),
+        switchMap(role => {
+            if (role === 'tenant' || role === 'admin') return of(true);
+            if (role !== 'api_integrator') {
+                router.navigate(['/tenant']);
+                return of(false);
+            }
+            return scopeService.hasAnyScope('read:students', 'write:students').pipe(
+                take(1),
+                map(allowed => {
+                    if (!allowed) {
+                        console.log('❌ API Integrator lacks students scope, redirecting to /tenant');
+                        router.navigate(['/tenant']);
+                    }
+                    return allowed;
+                })
+            );
         })
     );
 };

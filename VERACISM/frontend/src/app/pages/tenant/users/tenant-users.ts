@@ -1,36 +1,193 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { ProgressSpinnerModule } from 'primeng/progressspinner';
-import { MessageModule } from 'primeng/message';
-import { UsersCrudTableWidget } from './components/userscrudtablewidget';
+import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
+import { ToolbarModule } from 'primeng/toolbar';
+import { DialogModule } from 'primeng/dialog';
+import { InputTextModule } from 'primeng/inputtext';
+import { MultiSelectModule } from 'primeng/multiselect';
+import { TagModule } from 'primeng/tag';
 import { FileService } from '../../../services/file.service';
+import { forkJoin } from 'rxjs';
+
+const AVAILABLE_SCOPES = [
+    { label: 'read:reports', value: 'read:reports' },
+    { label: 'write:reports', value: 'write:reports' },
+    { label: 'read:students', value: 'read:students' },
+    { label: 'write:students', value: 'write:students' }
+];
 
 @Component({
     selector: 'app-tenant-users',
     standalone: true,
-    imports: [CommonModule, ToastModule, ConfirmDialogModule, ProgressSpinnerModule, MessageModule, UsersCrudTableWidget],
+    imports: [
+        CommonModule,
+        FormsModule,
+        ToastModule,
+        ConfirmDialogModule,
+        TableModule,
+        ButtonModule,
+        ToolbarModule,
+        DialogModule,
+        InputTextModule,
+        MultiSelectModule,
+        TagModule
+    ],
     template: `
         <div class="p-4">
             <div class="mb-6">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">User Management</h1>
-                <p class="text-lg text-600 mb-0">View users in your tenant account</p>
+                <p class="text-lg text-600 mb-0">Manage users in your tenant account</p>
             </div>
 
-            <div *ngIf="loading" class="flex justify-center py-8">
-                <p-progressSpinner strokeWidth="4" />
-            </div>
+            <p-toolbar styleClass="mb-4">
+                <ng-template pTemplate="start">
+                    <p-button
+                        label="Create User"
+                        icon="pi pi-plus"
+                        severity="success"
+                        (onClick)="openCreateDialog()"
+                    />
+                </ng-template>
+            </p-toolbar>
 
-            <p-message *ngIf="errorMessage && !loading" severity="error" [text]="errorMessage" styleClass="mb-4 w-full" />
-
-            <app-users-crud-table-widget
-                *ngIf="!loading && !errorMessage"
-                [users]="users"
-                (toggleStatus)="toggleUserStatus($event)"
-            />
+            <p-table
+                [value]="users"
+                [loading]="loading"
+                [paginator]="true"
+                [rows]="10"
+                [rowsPerPageOptions]="[10, 25, 50]"
+                styleClass="p-datatable-gridlines"
+                [tableStyle]="{ 'min-width': '60rem' }"
+            >
+                <ng-template pTemplate="header">
+                    <tr>
+                        <th>Email</th>
+                        <th>Name</th>
+                        <th>Scopes</th>
+                        <th style="width: 10rem">Actions</th>
+                    </tr>
+                </ng-template>
+                <ng-template pTemplate="body" let-user>
+                    <tr>
+                        <td>{{ user.email }}</td>
+                        <td>{{ user.displayName || '—' }}</td>
+                        <td>
+                            <span *ngFor="let scope of user.scopes" class="mr-1">
+                                <p-tag [value]="scope" severity="info" />
+                            </span>
+                            <span *ngIf="!user.scopes || user.scopes.length === 0" class="text-500">—</span>
+                        </td>
+                        <td>
+                            <p-button
+                                icon="pi pi-pencil"
+                                [rounded]="true"
+                                [outlined]="true"
+                                severity="info"
+                                (onClick)="openEditDialog(user)"
+                                styleClass="mr-2"
+                            />
+                            <p-button
+                                icon="pi pi-trash"
+                                [rounded]="true"
+                                [outlined]="true"
+                                severity="danger"
+                                (onClick)="confirmDelete(user)"
+                            />
+                        </td>
+                    </tr>
+                </ng-template>
+                <ng-template pTemplate="emptymessage">
+                    <tr>
+                        <td colspan="4" class="text-center py-4 text-500">No users found.</td>
+                    </tr>
+                </ng-template>
+            </p-table>
         </div>
+
+        <!-- Create Dialog -->
+        <p-dialog
+            header="Create User"
+            [(visible)]="createDialogVisible"
+            [modal]="true"
+            [style]="{ width: '480px' }"
+            [closable]="!saving"
+        >
+            <div class="flex flex-col gap-4 pt-2">
+                <div class="flex flex-col gap-1">
+                    <label class="font-semibold">Email <span class="text-red-500">*</span></label>
+                    <input pInputText type="email" [(ngModel)]="newUser.email" placeholder="user@example.com" />
+                    <small *ngIf="createSubmitted && !newUser.email" class="text-red-500">Email is required.</small>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label class="font-semibold">Name <span class="text-red-500">*</span></label>
+                    <input pInputText type="text" [(ngModel)]="newUser.displayName" placeholder="Full name" />
+                    <small *ngIf="createSubmitted && !newUser.displayName" class="text-red-500">Name is required.</small>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label class="font-semibold">Scopes <span class="text-red-500">*</span></label>
+                    <p-multiselect
+                        [options]="availableScopes"
+                        [(ngModel)]="newUser.scopes"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="Select scopes"
+                        display="chip"
+                        styleClass="w-full"
+                        appendTo="body"
+                    />
+                    <small *ngIf="createSubmitted && newUser.scopes.length === 0" class="text-red-500">At least one scope is required.</small>
+                </div>
+            </div>
+            <ng-template pTemplate="footer">
+                <p-button label="Cancel" severity="secondary" [outlined]="true" (onClick)="createDialogVisible = false" [disabled]="saving" />
+                <p-button label="Create" icon="pi pi-check" (onClick)="createUser()" [loading]="saving" />
+            </ng-template>
+        </p-dialog>
+
+        <!-- Edit Dialog -->
+        <p-dialog
+            header="Edit User"
+            [(visible)]="editDialogVisible"
+            [modal]="true"
+            [style]="{ width: '480px' }"
+            [closable]="!saving"
+        >
+            <div class="flex flex-col gap-4 pt-2">
+                <div class="flex flex-col gap-1">
+                    <label class="font-semibold">Email <span class="text-red-500">*</span></label>
+                    <input pInputText type="email" [(ngModel)]="editUser.email" placeholder="user@example.com" />
+                    <small *ngIf="editSubmitted && !editUser.email" class="text-red-500">Email is required.</small>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label class="font-semibold">Name <span class="text-red-500">*</span></label>
+                    <input pInputText type="text" [(ngModel)]="editUser.displayName" placeholder="Full name" />
+                    <small *ngIf="editSubmitted && !editUser.displayName" class="text-red-500">Name is required.</small>
+                </div>
+                <div class="flex flex-col gap-1">
+                    <label class="font-semibold">Scopes <span class="text-red-500">*</span></label>
+                    <p-multiselect
+                        [options]="availableScopes"
+                        [(ngModel)]="editUser.scopes"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="Select scopes"
+                        display="chip"
+                        styleClass="w-full"
+                        appendTo="body"
+                    />
+                    <small *ngIf="editSubmitted && editUser.scopes.length === 0" class="text-red-500">At least one scope is required.</small>
+                </div>
+            </div>
+            <ng-template pTemplate="footer">
+                <p-button label="Cancel" severity="secondary" [outlined]="true" (onClick)="editDialogVisible = false" [disabled]="saving" />
+                <p-button label="Save" icon="pi pi-check" (onClick)="saveEdit()" [loading]="saving" />
+            </ng-template>
+        </p-dialog>
 
         <p-confirmdialog [style]="{ width: '450px' }" />
         <p-toast />
@@ -43,8 +200,18 @@ export class TenantUsers implements OnInit {
     private confirmationService = inject(ConfirmationService);
 
     users: any[] = [];
-    loading: boolean = false;
-    errorMessage: string = '';
+    loading = false;
+    saving = false;
+
+    availableScopes = AVAILABLE_SCOPES;
+
+    createDialogVisible = false;
+    createSubmitted = false;
+    newUser = { email: '', displayName: '', scopes: [] as string[] };
+
+    editDialogVisible = false;
+    editSubmitted = false;
+    editUser = { id: '', email: '', displayName: '', scopes: [] as string[] };
 
     ngOnInit() {
         this.loadUsers();
@@ -52,88 +219,112 @@ export class TenantUsers implements OnInit {
 
     loadUsers() {
         this.loading = true;
-        this.errorMessage = '';
-
-        this.fileService.getTenantUsers().subscribe({
-            next: (users: any[]) => {
-                this.users = users.map((u: any) => ({
-                    id: u.id,
-                    name: u.displayName || u.email,
-                    email: u.email,
-                    role: u.roleCode || this.mapRoleNumber(u.role),
-                    isActive: u.isActive,
-                    status: u.isActive ? 'Active' : 'Inactive',
-                    lastLogin: u.lastLoginAt ? this.formatRelativeTime(u.lastLoginAt) : 'Never',
-                    profileImage: u.profileImage,
-                    tenantName: u.tenantName
-                }));
+        forkJoin({
+            users: this.fileService.getTenantUsers(true),
+            clients: this.fileService.getApiClients()
+        }).subscribe({
+            next: ({ users, clients }) => {
+                this.users = users.map((u: any) => {
+                    const client = clients.find((c: any) => c.name === u.displayName);
+                    const scopes: string[] = client?.scopeJson
+                        ? (typeof client.scopeJson === 'string' ? JSON.parse(client.scopeJson) : client.scopeJson)
+                        : [];
+                    return { ...u, scopes };
+                });
                 this.loading = false;
             },
-            error: (error: any) => {
-                console.error('Error loading users:', error);
-                this.errorMessage = 'Failed to load users. You may not have permission to view this list.';
+            error: () => {
+                this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Failed to load users.' });
                 this.loading = false;
             }
         });
     }
 
-    toggleUserStatus(user: any) {
-        const action = user.isActive ? 'deactivate' : 'activate';
-        const actionLabel = user.isActive ? 'Deactivate' : 'Activate';
+    openCreateDialog() {
+        this.newUser = { email: '', displayName: '', scopes: [] };
+        this.createSubmitted = false;
+        this.createDialogVisible = true;
+    }
 
-        this.confirmationService.confirm({
-            message: `Are you sure you want to ${action} ${user.name}?`,
-            header: `Confirm ${actionLabel}`,
-            icon: 'pi pi-exclamation-triangle',
-            accept: () => {
-                const obs = user.isActive
-                    ? this.fileService.deactivateUser(user.id)
-                    : this.fileService.activateUser(user.id);
+    createUser() {
+        this.createSubmitted = true;
+        if (!this.newUser.email || !this.newUser.displayName || this.newUser.scopes.length === 0) return;
 
-                obs.subscribe({
-                    next: () => {
-                        this.messageService.add({
-                            severity: 'success',
-                            summary: 'Successful',
-                            detail: `User ${actionLabel}d`,
-                            life: 3000
-                        });
-                        this.loadUsers();
-                    },
-                    error: (error: any) => {
-                        console.error(`Error ${action} user:`, error);
-                        this.messageService.add({
-                            severity: 'error',
-                            summary: 'Error',
-                            detail: `Failed to ${action} user`,
-                            life: 3000
-                        });
-                    }
-                });
+        this.saving = true;
+        this.fileService.inviteTenantUser({
+            email: this.newUser.email,
+            displayName: this.newUser.displayName,
+            scopes: this.newUser.scopes
+        }).subscribe({
+            next: () => {
+                this.messageService.add({ severity: 'success', summary: 'Success', detail: 'User created and invitation sent.', life: 4000 });
+                this.createDialogVisible = false;
+                this.saving = false;
+                this.loadUsers();
+            },
+            error: (err: any) => {
+                const msg = err?.error?.error || 'Failed to create user.';
+                this.messageService.add({ severity: 'error', summary: 'Error', detail: msg, life: 5000 });
+                this.saving = false;
             }
         });
     }
 
-    private mapRoleNumber(role: string): string {
-        switch (role) {
-            case '1': return 'Admin';
-            case '2': return 'Tenant';
-            default: return role || 'Unknown';
-        }
+    openEditDialog(user: any) {
+        this.editUser = {
+            id: user.id,
+            email: user.email,
+            displayName: user.displayName || '',
+            scopes: [...(user.scopes || [])]
+        };
+        this.editSubmitted = false;
+        this.editDialogVisible = true;
     }
 
-    private formatRelativeTime(dateStr: string): string {
-        const date = new Date(dateStr);
-        const now = new Date();
-        const diffMs = now.getTime() - date.getTime();
-        const diffMins = Math.floor(diffMs / 60000);
-        const diffHours = Math.floor(diffMs / 3600000);
-        const diffDays = Math.floor(diffMs / 86400000);
+    saveEdit() {
+        this.editSubmitted = true;
+        if (!this.editUser.email || !this.editUser.displayName || this.editUser.scopes.length === 0) return;
 
-        if (diffMins < 1) return 'Just now';
-        if (diffMins < 60) return `${diffMins} minute${diffMins > 1 ? 's' : ''} ago`;
-        if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-        if (diffDays < 30) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-        return date.toLocaleDateString();
+        this.saving = true;
+        this.fileService.updateTenantUser(this.editUser.id, {
+            email: this.editUser.email,
+            displayName: this.editUser.displayName,
+            scopes: this.editUser.scopes
+        }).subscribe({
+            next: () => {
+                this.messageService.add({ severity: 'success', summary: 'Success', detail: 'User updated.', life: 3000 });
+                this.editDialogVisible = false;
+                this.saving = false;
+                this.loadUsers();
+            },
+            error: (err: any) => {
+                const msg = err?.error?.error || 'Failed to update user.';
+                this.messageService.add({ severity: 'error', summary: 'Error', detail: msg, life: 5000 });
+                this.saving = false;
+            }
+        });
+    }
+
+    confirmDelete(user: any) {
+        this.confirmationService.confirm({
+            message: `Delete user <strong>${user.email}</strong>? This will also remove their API client access.`,
+            header: 'Delete User',
+            icon: 'pi pi-exclamation-triangle',
+            acceptButtonStyleClass: 'p-button-danger',
+            accept: () => this.deleteUser(user)
+        });
+    }
+
+    private deleteUser(user: any) {
+        this.fileService.deleteTenantUser(user.id).subscribe({
+            next: () => {
+                this.messageService.add({ severity: 'success', summary: 'Deleted', detail: 'User deleted.', life: 3000 });
+                this.loadUsers();
+            },
+            error: (err: any) => {
+                const msg = err?.error?.error || 'Failed to delete user.';
+                this.messageService.add({ severity: 'error', summary: 'Error', detail: msg, life: 5000 });
+            }
+        });
     }
 }

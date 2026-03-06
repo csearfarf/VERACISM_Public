@@ -1,8 +1,12 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { MenuItem } from 'primeng/api';
+import { take, switchMap } from 'rxjs/operators';
+import { of } from 'rxjs';
 import { AppMenuitem } from './app.menuitem';
+import { Auth0AuthService } from '../../services/auth0-auth.service';
+import { ApiIntegratorScopeService } from '../../services/api-integrator-scope.service';
 
 @Component({
     selector: 'app-tenant-menu',
@@ -16,34 +20,69 @@ import { AppMenuitem } from './app.menuitem';
     </ul> `
 })
 export class AppTenantMenu implements OnInit {
+    private authService = inject(Auth0AuthService);
+    private scopeService = inject(ApiIntegratorScopeService);
+
     model: MenuItem[] = [];
 
     ngOnInit() {
-        this.model = [
+        this.authService.getUserRole().pipe(
+            take(1),
+            switchMap(role => {
+                if (role === 'api_integrator') {
+                    return this.scopeService.scopes$.pipe(take(1),
+                        switchMap(scopes => of({ role, scopes }))
+                    );
+                }
+                return of({ role, scopes: [] as string[] });
+            })
+        ).subscribe(({ role, scopes }) => {
+            this.model = this.buildMenu(role, scopes);
+        });
+    }
+
+    private buildMenu(role: string | null, scopes: string[]): MenuItem[] {
+        const isApiIntegrator = role === 'api_integrator';
+        const hasReportScope = !isApiIntegrator || scopes.some(s => s === 'read:reports' || s === 'write:reports');
+        const hasStudentScope = !isApiIntegrator || scopes.some(s => s === 'read:students' || s === 'write:students');
+
+        const tenantItems: MenuItem[] = [
+            {
+                label: 'Dashboard',
+                icon: 'pi pi-fw pi-home',
+                routerLink: ['/tenant']
+            }
+        ];
+
+        if (hasReportScope) {
+            tenantItems.push({
+                label: 'Files',
+                icon: 'pi pi-fw pi-file',
+                routerLink: ['/tenant/files']
+            });
+        }
+
+        if (hasStudentScope) {
+            tenantItems.push({
+                label: 'Students',
+                icon: 'pi pi-fw pi-id-card',
+                routerLink: ['/tenant/students']
+            });
+        }
+
+        // Users: Tenant role only — API Integrators cannot manage users
+        if (!isApiIntegrator) {
+            tenantItems.push({
+                label: 'Users',
+                icon: 'pi pi-fw pi-users',
+                routerLink: ['/tenant/users']
+            });
+        }
+
+        return [
             {
                 label: 'Tenant',
-                items: [
-                    { 
-                        label: 'Dashboard', 
-                        icon: 'pi pi-fw pi-home', 
-                        routerLink: ['/tenant'] 
-                    },
-                    {
-                        label: 'Files',
-                        icon: 'pi pi-fw pi-file',
-                        routerLink: ['/tenant/files']
-                    },
-                    {
-                        label: 'Students',
-                        icon: 'pi pi-fw pi-id-card',
-                        routerLink: ['/tenant/students']
-                    },
-                    {
-                        label: 'Users',
-                        icon: 'pi pi-fw pi-users',
-                        routerLink: ['/tenant/users']
-                    }
-                ]
+                items: tenantItems
             },
             {
                 separator: true

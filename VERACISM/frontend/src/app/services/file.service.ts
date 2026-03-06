@@ -495,6 +495,24 @@ export class FileService {
         );
     }
 
+    getMe(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
+                return this.http.get<any>(`${this.apiUrl}/users/me`, { headers });
+            })
+        );
+    }
+
+    getMyApiClient(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
+                return this.http.get<any>(`${this.apiUrl}/apiclient/my`, { headers });
+            })
+        );
+    }
+
     createApiClient(payload: { name: string; scopes: string[] }): Observable<any> {
         return this.auth.getAccessTokenSilently().pipe(
             switchMap(token => {
@@ -527,6 +545,37 @@ export class FileService {
                     `${this.apiUrl}/students/${studentId}`,
                     { headers }
                 );
+            })
+        );
+    }
+
+    // -------------------------------------------------------
+    // Tenant Users CRUD API
+    // -------------------------------------------------------
+
+    inviteTenantUser(payload: { email: string; displayName: string; scopes: string[] }): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' });
+                return this.http.post<any>(`${this.apiUrl}/users/invite`, payload, { headers });
+            })
+        );
+    }
+
+    updateTenantUser(userId: string, payload: { email?: string; displayName?: string; scopes?: string[] }): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' });
+                return this.http.put<any>(`${this.apiUrl}/users/${userId}/tenant`, payload, { headers });
+            })
+        );
+    }
+
+    deleteTenantUser(userId: string): Observable<void> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.delete<void>(`${this.apiUrl}/users/${userId}/tenant`, { headers });
             })
         );
     }

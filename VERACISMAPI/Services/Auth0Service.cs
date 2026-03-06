@@ -13,6 +13,9 @@ public interface IAuth0Service
   Task AssignRoleByIdAsync(string auth0UserId, string roleId, string roleName);
   Task<List<string>> SearchUsersByEmailAsync(string email);
   Task<string> GetManagementApiTokenAsync();
+  Task SendPasswordResetEmailAsync(string email);
+  Task SetAppMetadataRoleAsync(string auth0UserId, string roleName);
+  Task RemoveRolesAsync(string auth0UserId, string[] roleIds);
 }
 
 public class Auth0Service : IAuth0Service
@@ -482,6 +485,144 @@ public class Auth0Service : IAuth0Service
     {
       _logger.LogError(ex, "Error searching Auth0 users by email");
       return new List<string>();
+    }
+  }
+
+  /// <summary>
+  /// Sends Auth0's built-in "Set your password" email to the user via the
+  /// Authentication API POST /dbconnections/change_password.
+  /// No Management API token needed. Auth0 delivers the email automatically.
+  /// </summary>
+  public async Task SendPasswordResetEmailAsync(string email)
+  {
+    try
+    {
+      var clientId = !string.IsNullOrEmpty(_config.ClientId)
+          ? _config.ClientId
+          : _config.ManagementClientId;
+
+      var resetRequest = new
+      {
+        client_id = clientId,
+        email,
+        connection = "Username-Password-Authentication"
+      };
+
+      var content = new StringContent(
+          JsonSerializer.Serialize(resetRequest),
+          Encoding.UTF8,
+          "application/json"
+      );
+
+      // This endpoint is unauthenticated — clear any leftover auth headers
+      _httpClient.DefaultRequestHeaders.Clear();
+
+      var response = await _httpClient.PostAsync(
+          $"https://{_config.Domain}/dbconnections/change_password",
+          content
+      );
+
+      var responseContent = await response.Content.ReadAsStringAsync();
+
+      if (!response.IsSuccessStatusCode)
+      {
+        _logger.LogError("Auth0 password reset email failed. Status: {Status}, Response: {Response}",
+            response.StatusCode, responseContent);
+        throw new Exception($"Failed to send password reset email: {response.StatusCode} - {responseContent}");
+      }
+
+      _logger.LogInformation("Password reset email sent to {Email}", email);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error sending password reset email to {Email}", email);
+      throw;
+    }
+  }
+
+  /// <summary>
+  /// Sets app_metadata.role on an Auth0 user via the Management API.
+  /// </summary>
+  public async Task SetAppMetadataRoleAsync(string auth0UserId, string roleName)
+  {
+    try
+    {
+      var token = await GetManagementApiTokenAsync();
+
+      var payload = new { app_metadata = new { role = roleName } };
+
+      var content = new StringContent(
+          JsonSerializer.Serialize(payload),
+          Encoding.UTF8,
+          "application/json"
+      );
+
+      _httpClient.DefaultRequestHeaders.Clear();
+      _httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {token}");
+
+      var response = await _httpClient.PatchAsync(
+          $"https://{_config.Domain}/api/v2/users/{Uri.EscapeDataString(auth0UserId)}",
+          content
+      );
+
+      if (!response.IsSuccessStatusCode)
+      {
+        var error = await response.Content.ReadAsStringAsync();
+        _logger.LogError("Failed to set app_metadata for {Auth0UserId}: {Error}", auth0UserId, error);
+        throw new Exception($"Failed to set app_metadata: {error}");
+      }
+
+      _logger.LogInformation("app_metadata.role = '{Role}' set for {Auth0UserId}", roleName, auth0UserId);
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error setting app_metadata for {Auth0UserId}", auth0UserId);
+      throw;
+    }
+  }
+
+  /// <summary>
+  /// Removes one or more Auth0 RBAC roles from a user via DELETE /api/v2/users/{id}/roles.
+  /// </summary>
+  public async Task RemoveRolesAsync(string auth0UserId, string[] roleIds)
+  {
+    try
+    {
+      if (roleIds == null || roleIds.Length == 0) return;
+
+      var token = await GetManagementApiTokenAsync();
+
+      var payload = new { roles = roleIds };
+      var content = new StringContent(
+          JsonSerializer.Serialize(payload),
+          Encoding.UTF8,
+          "application/json"
+      );
+
+      var request = new HttpRequestMessage(HttpMethod.Delete,
+          $"https://{_config.Domain}/api/v2/users/{Uri.EscapeDataString(auth0UserId)}/roles")
+      {
+          Content = content
+      };
+      request.Headers.Add("Authorization", $"Bearer {token}");
+
+      var response = await _httpClient.SendAsync(request);
+
+      if (!response.IsSuccessStatusCode)
+      {
+        var error = await response.Content.ReadAsStringAsync();
+        _logger.LogWarning("Could not remove roles from {Auth0UserId}: {Error}", auth0UserId, error);
+      }
+      else
+      {
+        _logger.LogInformation("Removed roles [{Roles}] from {Auth0UserId}",
+            string.Join(", ", roleIds), auth0UserId);
+      }
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error removing roles from {Auth0UserId}", auth0UserId);
+      throw;
     }
   }
 }

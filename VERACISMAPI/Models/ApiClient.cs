@@ -6,6 +6,7 @@ public class ApiClient
 {
     public long ClientId { get; set; }
     public int TenantId { get; set; }
+    public Guid? UserId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string ScopeJson { get; set; } = "[]";
     public List<string> Scopes => JsonSerializer.Deserialize<List<string>>(ScopeJson) ?? [];
@@ -24,6 +25,7 @@ public class CreateApiClientResponse
 {
     public long ClientId { get; set; }
     public int TenantId { get; set; }
+    public Guid? UserId { get; set; }
     public string Name { get; set; } = string.Empty;
     public List<string> Scopes { get; set; } = [];
     public bool IsActive { get; set; }

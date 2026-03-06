@@ -43,6 +43,20 @@ public class UpdateUserRequest
   public int? TenantId { get; set; }  // Reverted back to int?
 }
 
+public class InviteUserRequest
+{
+  public string Email { get; set; } = string.Empty;
+  public string DisplayName { get; set; } = string.Empty;
+  public List<string> Scopes { get; set; } = [];
+}
+
+public class UpdateTenantUserRequest
+{
+  public string? Email { get; set; }
+  public string? DisplayName { get; set; }
+  public List<string>? Scopes { get; set; }
+}
+
 public class AcceptUserRequest
 {
   public Guid UserId { get; set; }

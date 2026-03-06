@@ -3,6 +3,7 @@ import { TenantDashboard } from './dashboard';
 import { TenantUsers } from './users/tenant-users';
 import { TenantFiles } from './files/tenant-files';
 import { TenantStudents } from './students/tenant-students';
+import { tenantOnlyGuard, filesAccessGuard, studentsAccessGuard } from '../../guards/auth0.guard';
 
 export default [
     {
@@ -11,18 +12,22 @@ export default [
     },
     {
         path: 'users',
-        component: TenantUsers
+        component: TenantUsers,
+        canActivate: [tenantOnlyGuard]
     },
     {
         path: 'files',
-        component: TenantFiles
+        component: TenantFiles,
+        canActivate: [filesAccessGuard]
     },
     {
         path: 'files/:reportId',
-        loadComponent: () => import('./reports/tenant-report-detail').then(m => m.TenantReportDetail)
+        loadComponent: () => import('./reports/tenant-report-detail').then(m => m.TenantReportDetail),
+        canActivate: [filesAccessGuard]
     },
     {
         path: 'students',
-        component: TenantStudents
+        component: TenantStudents,
+        canActivate: [studentsAccessGuard]
     }
 ] as Routes;

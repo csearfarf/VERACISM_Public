@@ -11,11 +11,19 @@ namespace VERACISMAPI.Filters;
 public class ValidateUserExistsFilter : IAsyncActionFilter
 {
     private readonly IUserRepository _userRepository;
+    private readonly IAuth0Service _auth0Service;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<ValidateUserExistsFilter> _logger;
 
-    public ValidateUserExistsFilter(IUserRepository userRepository, ILogger<ValidateUserExistsFilter> logger)
+    public ValidateUserExistsFilter(
+        IUserRepository userRepository,
+        IAuth0Service auth0Service,
+        IConfiguration configuration,
+        ILogger<ValidateUserExistsFilter> logger)
     {
         _userRepository = userRepository;
+        _auth0Service = auth0Service;
+        _configuration = configuration;
         _logger = logger;
     }
 
@@ -78,11 +86,49 @@ public class ValidateUserExistsFilter : IAsyncActionFilter
                 // If found by email and has "pending" auth0UserId, update it with real one
                 if (user != null && user.Auth0UserId?.StartsWith("pending|") == true)
                 {
-                    _logger.LogInformation("Updating Auth0UserId from {OldId} to {NewId} for user {Email}",
-                        user.Auth0UserId, auth0UserId, email);
+                    _logger.LogInformation("Upgrading pending Auth0UserId to {NewId} for user {Email}",
+                        auth0UserId, email);
 
                     user.Auth0UserId = auth0UserId;
                     await _userRepository.UpdateAsync(user);
+
+                    // Assign correct Auth0 role and app_metadata based on DB Role value
+                    try
+                    {
+                        var (roleId, roleName, metaRole) = user.Role switch
+                        {
+                            "1" => (_configuration["Auth0:RoleIds:SuperAdmin"], "SuperAdmin", "admin"),
+                            "2" => (_configuration["Auth0:RoleIds:AdminOffice"], "AdminOffice", "tenant"),
+                            "4" => (_configuration["Auth0:RoleIds:ItOffice"], "ItOffice", "api_integrator"),
+                            _ => (null as string, null as string, null as string)
+                        };
+
+                        // For non-tenant roles, strip the default tenant role Auth0's post-login
+                        // Action assigns to all new Google users before we can intercept.
+                        var defaultTenantRoleId = _configuration["Auth0:RoleIds:AdminOffice"];
+                        if (user.Role != "2" && !string.IsNullOrEmpty(defaultTenantRoleId))
+                        {
+                            await _auth0Service.RemoveRolesAsync(auth0UserId, [defaultTenantRoleId]);
+                            _logger.LogInformation("Removed default tenant role from {Auth0UserId}", auth0UserId);
+                        }
+
+                        if (!string.IsNullOrEmpty(roleId) && !string.IsNullOrEmpty(roleName))
+                        {
+                            await _auth0Service.AssignRoleByIdAsync(auth0UserId, roleId, roleName);
+                            _logger.LogInformation("Assigned Auth0 role '{Role}' to {Auth0UserId}", roleName, auth0UserId);
+                        }
+
+                        if (!string.IsNullOrEmpty(metaRole))
+                        {
+                            await _auth0Service.SetAppMetadataRoleAsync(auth0UserId, metaRole);
+                            _logger.LogInformation("Set app_metadata.role = '{Meta}' for {Auth0UserId}", metaRole, auth0UserId);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        // Best-effort — don't block login if Auth0 role assignment fails
+                        _logger.LogWarning(ex, "Could not assign Auth0 role/metadata for {Auth0UserId}", auth0UserId);
+                    }
                 }
             }
             else
@@ -95,6 +141,30 @@ public class ValidateUserExistsFilter : IAsyncActionFilter
         if (user == null)
         {
             _logger.LogWarning("User {Auth0UserId} authenticated with Auth0 but not found in database", auth0UserId);
+
+            // Best-effort cleanup: strip any stale Auth0 RBAC roles and app_metadata
+            // so future logins don't carry claims for an unregistered user.
+            try
+            {
+                var allKnownRoleIds = new[]
+                {
+                    _configuration["Auth0:RoleIds:SuperAdmin"],
+                    _configuration["Auth0:RoleIds:AdminOffice"],
+                    _configuration["Auth0:RoleIds:ItOffice"],
+                    _configuration["Auth0:RoleIds:Auditor"]
+                }.Where(r => !string.IsNullOrEmpty(r)).Select(r => r!).ToArray();
+
+                if (allKnownRoleIds.Length > 0)
+                    await _auth0Service.RemoveRolesAsync(auth0UserId, allKnownRoleIds);
+
+                await _auth0Service.SetAppMetadataRoleAsync(auth0UserId, "");
+                _logger.LogInformation("Cleaned up stale Auth0 roles/metadata for unregistered user {Auth0UserId}", auth0UserId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not clean up Auth0 state for unregistered user {Auth0UserId}", auth0UserId);
+            }
+
             context.Result = new ObjectResult(new
             {
                 error = "User not registered",

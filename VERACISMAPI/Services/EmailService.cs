@@ -1,5 +1,5 @@
-using System.Net;
-using System.Net.Mail;
+using System.Net.Http.Headers;
+using System.Text;
 using VERACISMAPI.Models;
 
 namespace VERACISMAPI.Services;
@@ -8,17 +8,22 @@ public interface IEmailService
 {
     Task SendRegistrationEmailAsync(string toEmail, string displayName, string organizationName);
     Task SendActivationEmailAsync(string toEmail, string displayName);
+    Task SendTenantInviteEmailAsync(string toEmail, string displayName, string invitedByName);
 }
 
 public class EmailService : IEmailService
 {
     private readonly EmailConfig _config;
+    private readonly MailgunConfig _mailgun;
     private readonly ILogger<EmailService> _logger;
+    private readonly HttpClient _httpClient;
 
-    public EmailService(EmailConfig config, ILogger<EmailService> logger)
+    public EmailService(EmailConfig config, MailgunConfig mailgun, ILogger<EmailService> logger, HttpClient httpClient)
     {
         _config = config;
+        _mailgun = mailgun;
         _logger = logger;
+        _httpClient = httpClient;
     }
 
     public async Task SendRegistrationEmailAsync(string toEmail, string displayName, string organizationName)
@@ -179,24 +184,113 @@ public class EmailService : IEmailService
         }
     }
 
+    public async Task SendTenantInviteEmailAsync(string toEmail, string displayName, string invitedByName)
+    {
+        try
+        {
+            var loginUrl = $"{_config.FrontendBaseUrl}/login";
+            var subject = "You've been invited to VERACISM";
+
+            var body = $@"
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}
+        .container {{ max-width: 600px; margin: 0 auto; padding: 20px; }}
+        .header {{ background-color: #4F46E5; color: white; padding: 20px; text-align: center; }}
+        .content {{ padding: 20px; background-color: #f9f9f9; }}
+        .footer {{ padding: 20px; text-align: center; font-size: 12px; color: #666; }}
+        .button {{ background-color: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 4px; display: inline-block; margin-top: 10px; }}
+        .info-box {{ background-color: #EEF2FF; border-left: 4px solid #4F46E5; padding: 15px; margin: 15px 0; }}
+    </style>
+</head>
+<body>
+    <div class='container'>
+        <div class='header'>
+            <h1>You're Invited to VERACISM</h1>
+        </div>
+        <div class='content'>
+            <h2>Hi {displayName},</h2>
+            <p><strong>{invitedByName}</strong> has invited you to join their organization on VERACISM.</p>
+
+            <div class='info-box'>
+                <strong>Important:</strong> VERACISM uses <strong>Google Sign-In only</strong>.<br/>
+                No password is needed — just sign in with your Google account.
+            </div>
+
+            <h3>How to get started:</h3>
+            <ol>
+                <li>Click the button below to go to the login page</li>
+                <li>Click <strong>""Continue with Google""</strong></li>
+                <li>Sign in with <strong>{toEmail}</strong></li>
+                <li>You'll be taken directly to your dashboard</li>
+            </ol>
+
+            <p style='text-align: center; margin-top: 24px; color:white;'>
+                <a href='{loginUrl}' class='button'>Sign in to VERACISM</a>
+            </p>
+
+            <p style='margin-top: 24px;'>If you did not expect this invitation, you can safely ignore this email.</p>
+
+            <p>Welcome aboard!<br/>
+            <strong>The VERACISM Team</strong></p>
+        </div>
+        <div class='footer'>
+            <p>© {DateTime.UtcNow.Year} VERACISM. All rights reserved.</p>
+            <p>This is an automated message. Please do not reply to this email.</p>
+        </div>
+    </div>
+</body>
+</html>";
+
+            await SendEmailAsync(toEmail, subject, body);
+            _logger.LogInformation("Tenant invite email sent to {Email}", toEmail);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to send tenant invite email to {Email}", toEmail);
+            throw;
+        }
+    }
+
     private async Task SendEmailAsync(string toEmail, string subject, string htmlBody)
     {
-        using var smtpClient = new SmtpClient(_config.SmtpServer, _config.SmtpPort)
+        var apiKey = _mailgun.Key;
+        var domain = _mailgun.Domain;
+        var fromEmail = !string.IsNullOrEmpty(_mailgun.FromEmail) ? _mailgun.FromEmail : _config.FromEmail;
+        var fromName = !string.IsNullOrEmpty(_mailgun.FromName) ? _mailgun.FromName : _config.FromName;
+
+        _logger.LogInformation("Sending via Mailgun domain={Domain} from={From} to={To}", domain, fromEmail, toEmail);
+
+        var form = new MultipartFormDataContent
         {
-            EnableSsl = _config.UseSsl,
-            Credentials = new NetworkCredential(_config.SmtpUsername, _config.SmtpPassword)
+            { new StringContent($"{fromName} <{fromEmail}>"), "from" },
+            { new StringContent(toEmail), "to" },
+            { new StringContent(subject), "subject" },
+            { new StringContent(htmlBody), "html" }
         };
 
-        var mailMessage = new MailMessage
+        var request = new HttpRequestMessage(HttpMethod.Post,
+            $"https://api.mailgun.net/v3/{domain}/messages")
         {
-            From = new MailAddress(_config.FromEmail, _config.FromName),
-            Subject = subject,
-            Body = htmlBody,
-            IsBodyHtml = true
+            Content = form
         };
+        request.Headers.Authorization = new AuthenticationHeaderValue(
+            "Basic",
+            Convert.ToBase64String(Encoding.ASCII.GetBytes($"api:{apiKey}"))
+        );
 
-        mailMessage.To.Add(toEmail);
+        var response = await _httpClient.SendAsync(request);
+        var responseContent = await response.Content.ReadAsStringAsync();
 
-        await smtpClient.SendMailAsync(mailMessage);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogError("Mailgun send failed. Status: {Status}, Response: {Response}",
+                response.StatusCode, responseContent);
+            throw new Exception($"Mailgun error: {response.StatusCode} - {responseContent}");
+        }
+
+        _logger.LogInformation("Email sent via Mailgun to {Email}", toEmail);
     }
 }

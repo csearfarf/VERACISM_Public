@@ -10,7 +10,8 @@ public interface IApiClientRepository
 {
     Task<List<ApiClient>> GetByTenantAsync(int tenantId);
     Task<ApiClient?> GetByIdAsync(long clientId);
-    Task<(ApiClient client, string rawApiKey)> CreateAsync(int tenantId, CreateApiClientRequest request);
+    Task<(ApiClient client, string rawApiKey)> CreateAsync(int tenantId, CreateApiClientRequest request, Guid? userId = null);
+    Task<ApiClient?> GetByUserIdAsync(Guid userId);
     Task<ApiClient?> GetByApiKeyHashAsync(string apiKeyHash);
     Task<ApiClient?> UpdateAsync(long clientId, int tenantId, UpdateApiClientRequest request);
     Task<bool> SetStatusAsync(long clientId, int tenantId, bool isActive);
@@ -34,7 +35,7 @@ public class ApiClientRepository : IApiClientRepository
         await connection.OpenAsync();
 
         using var cmd = new SqlCommand(
-            "SELECT client_id, tenant_id, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE tenant_id = @TenantId ORDER BY created_at DESC",
+            "SELECT client_id, tenant_id, UserID, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE tenant_id = @TenantId ORDER BY created_at DESC",
             connection);
         cmd.Parameters.AddWithValue("@TenantId", tenantId);
 
@@ -51,7 +52,7 @@ public class ApiClientRepository : IApiClientRepository
         await connection.OpenAsync();
 
         using var cmd = new SqlCommand(
-            "SELECT client_id, tenant_id, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE client_id = @ClientId",
+            "SELECT client_id, tenant_id, UserID, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE client_id = @ClientId",
             connection);
         cmd.Parameters.AddWithValue("@ClientId", clientId);
 
@@ -59,7 +60,7 @@ public class ApiClientRepository : IApiClientRepository
         return await reader.ReadAsync() ? MapApiClient(reader) : null;
     }
 
-    public async Task<(ApiClient client, string rawApiKey)> CreateAsync(int tenantId, CreateApiClientRequest request)
+    public async Task<(ApiClient client, string rawApiKey)> CreateAsync(int tenantId, CreateApiClientRequest request, Guid? userId = null)
     {
         var (rawKey, hash, prefix) = GenerateApiKey();
         var scopeJson = JsonSerializer.Serialize(request.Scopes);
@@ -68,11 +69,12 @@ public class ApiClientRepository : IApiClientRepository
         await connection.OpenAsync();
 
         using var cmd = new SqlCommand(
-            @"INSERT INTO ApiClient (tenant_id, name, scope_json, is_active, api_key_hash, api_key_prefix)
-              OUTPUT INSERTED.client_id, INSERTED.tenant_id, INSERTED.name, INSERTED.scope_json, INSERTED.is_active, INSERTED.created_at, INSERTED.api_key_prefix
-              VALUES (@TenantId, @Name, @ScopeJson, 1, @ApiKeyHash, @ApiKeyPrefix)",
+            @"INSERT INTO ApiClient (tenant_id, UserID, name, scope_json, is_active, api_key_hash, api_key_prefix)
+              OUTPUT INSERTED.client_id, INSERTED.tenant_id, INSERTED.UserID, INSERTED.name, INSERTED.scope_json, INSERTED.is_active, INSERTED.created_at, INSERTED.api_key_prefix
+              VALUES (@TenantId, @UserId, @Name, @ScopeJson, 1, @ApiKeyHash, @ApiKeyPrefix)",
             connection);
         cmd.Parameters.AddWithValue("@TenantId", tenantId);
+        cmd.Parameters.AddWithValue("@UserId", userId.HasValue ? (object)userId.Value.ToString() : DBNull.Value);
         cmd.Parameters.AddWithValue("@Name", request.Name);
         cmd.Parameters.AddWithValue("@ScopeJson", scopeJson);
         cmd.Parameters.AddWithValue("@ApiKeyHash", hash);
@@ -83,13 +85,27 @@ public class ApiClientRepository : IApiClientRepository
         return (MapApiClient(reader), rawKey);
     }
 
+    public async Task<ApiClient?> GetByUserIdAsync(Guid userId)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        using var cmd = new SqlCommand(
+            "SELECT client_id, tenant_id, UserID, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE UserID = @UserId AND is_active = 1",
+            connection);
+        cmd.Parameters.AddWithValue("@UserId", userId.ToString());
+
+        using var reader = await cmd.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? MapApiClient(reader) : null;
+    }
+
     public async Task<ApiClient?> GetByApiKeyHashAsync(string apiKeyHash)
     {
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
         using var cmd = new SqlCommand(
-            "SELECT client_id, tenant_id, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE api_key_hash = @Hash AND is_active = 1",
+            "SELECT client_id, tenant_id, UserID, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE api_key_hash = @Hash AND is_active = 1",
             connection);
         cmd.Parameters.AddWithValue("@Hash", apiKeyHash);
 
@@ -106,7 +122,7 @@ public class ApiClientRepository : IApiClientRepository
             @"UPDATE ApiClient SET
                 name = COALESCE(@Name, name),
                 scope_json = COALESCE(@ScopeJson, scope_json)
-              OUTPUT INSERTED.client_id, INSERTED.tenant_id, INSERTED.name, INSERTED.scope_json, INSERTED.is_active, INSERTED.created_at, INSERTED.api_key_prefix
+              OUTPUT INSERTED.client_id, INSERTED.tenant_id, INSERTED.UserID, INSERTED.name, INSERTED.scope_json, INSERTED.is_active, INSERTED.created_at, INSERTED.api_key_prefix
               WHERE client_id = @ClientId AND tenant_id = @TenantId",
             connection);
         cmd.Parameters.AddWithValue("@ClientId", clientId);
@@ -163,6 +179,7 @@ public class ApiClientRepository : IApiClientRepository
     {
         ClientId = reader.GetInt64(reader.GetOrdinal("client_id")),
         TenantId = reader.GetInt32(reader.GetOrdinal("tenant_id")),
+        UserId = reader.IsDBNull(reader.GetOrdinal("UserID")) ? null : Guid.Parse(reader.GetString(reader.GetOrdinal("UserID"))),
         Name = reader.GetString(reader.GetOrdinal("name")),
         ScopeJson = reader.GetString(reader.GetOrdinal("scope_json")),
         IsActive = reader.GetBoolean(reader.GetOrdinal("is_active")),

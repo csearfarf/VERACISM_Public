@@ -30,6 +30,11 @@ builder.Services.Configure<EmailConfig>(builder.Configuration.GetSection("Email"
 builder.Services.AddSingleton(sp =>
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EmailConfig>>().Value);
 
+// Bind MailGun section to MailgunConfig and register as singleton
+builder.Services.Configure<MailgunConfig>(builder.Configuration.GetSection("MailGun"));
+builder.Services.AddSingleton(sp =>
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MailgunConfig>>().Value);
+
 // Bind Lighthouse section to LighthouseConfig and register as singleton
 builder.Services.Configure<LighthouseConfig>(builder.Configuration.GetSection("Lighthouse"));
 builder.Services.AddSingleton(sp =>
@@ -59,7 +64,7 @@ builder.Services.AddScoped<IVerificationLogRepository, VerificationLogRepository
 builder.Services.AddScoped<IAuditRepository, AuditRepository>();
 builder.Services.AddScoped<IApiClientRepository, ApiClientRepository>();
 builder.Services.AddScoped<IAuth0Service, Auth0Service>();
-builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddHttpClient<IEmailService, EmailService>();
 builder.Services.AddScoped<IPdfAnalyzerService, PdfAnalyzerService>();
 builder.Services.AddScoped<IYaraService, YaraService>();
 
@@ -206,14 +211,14 @@ builder.Services.AddAuthorization(options =>
   options.AddPolicy("TenantOnly", policy =>
       policy.RequireAssertion(context =>
           context.User.HasClaim(c =>
-              (c.Type == "https://veracism.com/role" && (c.Value == "tenant" || c.Value == "tenants")) ||
-              (c.Type == "https://veracism.com/roles" && (c.Value == "tenant" || c.Value == "tenants")))));
+              (c.Type == "https://veracism.com/role" && (c.Value == "tenant" || c.Value == "tenants" || c.Value == "api_integrator" || c.Value == "api_integrators")) ||
+              (c.Type == "https://veracism.com/roles" && (c.Value == "tenant" || c.Value == "tenants" || c.Value == "api_integrator" || c.Value == "api_integrators")))));
 
   options.AddPolicy("AdminOrTenant", policy =>
       policy.RequireAssertion(context =>
           context.User.HasClaim(c =>
-              (c.Type == "https://veracism.com/role" && (c.Value == "admin" || c.Value == "admins" || c.Value == "tenant" || c.Value == "tenants")) ||
-              (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins" || c.Value == "tenant" || c.Value == "tenants")))));
+              (c.Type == "https://veracism.com/role" && (c.Value == "admin" || c.Value == "admins" || c.Value == "tenant" || c.Value == "tenants" || c.Value == "api_integrator" || c.Value == "api_integrators")) ||
+              (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins" || c.Value == "tenant" || c.Value == "tenants" || c.Value == "api_integrator" || c.Value == "api_integrators")))));
 
   options.AddPolicy("ApiKeyOnly", policy =>
       policy.AddAuthenticationSchemes("ApiKey")

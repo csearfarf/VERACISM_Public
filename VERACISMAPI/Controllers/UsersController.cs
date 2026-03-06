@@ -13,6 +13,7 @@ public class UsersController : ControllerBase
   private readonly ITenantRepository _tenantRepository;
   private readonly IAuth0Service _auth0Service;
   private readonly IEmailService _emailService;
+  private readonly IApiClientRepository _apiClientRepo;
   private readonly ILogger<UsersController> _logger;
   private readonly IConfiguration _configuration;
 
@@ -21,6 +22,7 @@ public class UsersController : ControllerBase
       ITenantRepository tenantRepository,
       IAuth0Service auth0Service,
       IEmailService emailService,
+      IApiClientRepository apiClientRepo,
       ILogger<UsersController> logger,
       IConfiguration configuration)
   {
@@ -28,6 +30,7 @@ public class UsersController : ControllerBase
     _tenantRepository = tenantRepository;
     _auth0Service = auth0Service;
     _emailService = emailService;
+    _apiClientRepo = apiClientRepo;
     _logger = logger;
     _configuration = configuration;
   }
@@ -735,6 +738,156 @@ public class UsersController : ControllerBase
     {
       _logger.LogError(ex, "Error looking up Auth0 user for {Email}", email);
       return StatusCode(500, new { error = "Failed to lookup Auth0 user", details = ex.Message });
+    }
+  }
+
+  /// <summary>Invite a new user into the caller's tenant (create User + ApiClient + send Auth0 invite).</summary>
+  [HttpPost("invite")]
+  [Authorize(Policy = "AdminOrTenant")]
+  [ProducesResponseType(StatusCodes.Status201Created)]
+  [ProducesResponseType(StatusCodes.Status409Conflict)]
+  public async Task<IActionResult> InviteTenantUser([FromBody] InviteUserRequest request)
+  {
+    try
+    {
+      if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.DisplayName))
+        return BadRequest(new { error = "Email and name are required" });
+
+      var auth0Caller = User.FindFirst("sub")?.Value
+          ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+      var caller = await _userRepository.GetByAuth0UserIdAsync(auth0Caller!);
+      if (caller?.TenantId == null)
+        return BadRequest(new { error = "Not assigned to a tenant" });
+      var tenantId = caller.TenantId.Value;
+
+      var existing = await _userRepository.GetByEmailAsync(request.Email);
+      if (existing != null && existing.TenantId == tenantId)
+        return Conflict(new { error = "A user with this email already exists in your tenant" });
+
+      // Store a pending placeholder — no Auth0 account created yet.
+      // ValidateUserExistsFilter will upgrade this to the real Auth0UserId
+      // on the invitee's first Google login.
+      var user = new User
+      {
+        Auth0UserId = $"pending|{request.Email}",
+        Email = request.Email,
+        DisplayName = request.DisplayName,
+        Role = "4",
+        IsActive = true,
+        TenantId = tenantId
+      };
+      var createdUser = await _userRepository.CreateAsync(user);
+
+      // Create ApiClient linked to the new user
+      var apiClientRequest = new CreateApiClientRequest { Name = request.DisplayName, Scopes = request.Scopes };
+      var (_, _) = await _apiClientRepo.CreateAsync(tenantId, apiClientRequest, createdUser.Id);
+
+      // Send branded VERACISM invite email — best-effort
+      try { await _emailService.SendTenantInviteEmailAsync(request.Email, request.DisplayName, caller.DisplayName ?? caller.Email); }
+      catch (Exception ex) { _logger.LogWarning(ex, "Could not send invite email for {Email}", request.Email); }
+
+      _logger.LogInformation("Tenant user invited: {Email} in tenant {TenantId}", request.Email, tenantId);
+      return CreatedAtAction(nameof(GetById), new { id = createdUser.Id }, MapToUserResponse(createdUser));
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error inviting tenant user");
+      return StatusCode(500, new { error = "Failed to invite user", details = ex.Message });
+    }
+  }
+
+  /// <summary>Update a tenant user's email, name, and API client scopes.</summary>
+  [HttpPut("{id}/tenant")]
+  [Authorize(Policy = "AdminOrTenant")]
+  [ProducesResponseType(StatusCodes.Status200OK)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  public async Task<IActionResult> UpdateTenantUser(Guid id, [FromBody] UpdateTenantUserRequest request)
+  {
+    try
+    {
+      var auth0Caller = User.FindFirst("sub")?.Value
+          ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+      var caller = await _userRepository.GetByAuth0UserIdAsync(auth0Caller!);
+      if (caller?.TenantId == null)
+        return BadRequest(new { error = "Not assigned to a tenant" });
+      var tenantId = caller.TenantId.Value;
+
+      var user = await _userRepository.GetByIdAsync(id);
+      if (user == null || user.TenantId != tenantId)
+        return NotFound(new { error = "User not found" });
+
+      var oldDisplayName = user.DisplayName;
+
+      if (!string.IsNullOrWhiteSpace(request.Email)) user.Email = request.Email;
+      if (!string.IsNullOrWhiteSpace(request.DisplayName)) user.DisplayName = request.DisplayName;
+
+      var updatedUser = await _userRepository.UpdateAsync(user);
+
+      // Update matching ApiClient for this tenant
+      if (request.Scopes != null || request.DisplayName != null)
+      {
+        var clients = await _apiClientRepo.GetByTenantAsync(tenantId);
+        var linkedClient = clients.FirstOrDefault(c => c.Name == oldDisplayName);
+        if (linkedClient != null)
+        {
+          await _apiClientRepo.UpdateAsync(linkedClient.ClientId, tenantId, new UpdateApiClientRequest
+          {
+            Name = request.DisplayName ?? linkedClient.Name,
+            ScopeJson = request.Scopes != null
+                ? System.Text.Json.JsonSerializer.Serialize(request.Scopes)
+                : null
+          });
+        }
+      }
+
+      return Ok(MapToUserResponse(updatedUser));
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error updating tenant user {UserId}", id);
+      return StatusCode(500, new { error = "Failed to update user", details = ex.Message });
+    }
+  }
+
+  /// <summary>Delete a tenant user and their associated ApiClient records.</summary>
+  [HttpDelete("{id}/tenant")]
+  [Authorize(Policy = "AdminOrTenant")]
+  [ProducesResponseType(StatusCodes.Status204NoContent)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  public async Task<IActionResult> DeleteTenantUser(Guid id)
+  {
+    try
+    {
+      var auth0Caller = User.FindFirst("sub")?.Value
+          ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+      var caller = await _userRepository.GetByAuth0UserIdAsync(auth0Caller!);
+      if (caller?.TenantId == null)
+        return BadRequest(new { error = "Not assigned to a tenant" });
+      var tenantId = caller.TenantId.Value;
+
+      var user = await _userRepository.GetByIdAsync(id);
+      if (user == null || user.TenantId != tenantId)
+        return NotFound(new { error = "User not found" });
+
+      // Delete related ApiClient records (match by display name within tenant)
+      var clients = await _apiClientRepo.GetByTenantAsync(tenantId);
+      var linkedClients = clients.Where(c => c.Name == user.DisplayName).ToList();
+      foreach (var client in linkedClients)
+        await _apiClientRepo.DeleteAsync(client.ClientId, tenantId);
+
+      // Delete from Auth0
+      try { await _auth0Service.DeleteUserAsync(user.Auth0UserId); }
+      catch (Exception ex) { _logger.LogWarning(ex, "Could not delete Auth0 user {Auth0Id}", user.Auth0UserId); }
+
+      await _userRepository.DeleteAsync(id);
+
+      _logger.LogInformation("Tenant user {UserId} deleted from tenant {TenantId}", id, tenantId);
+      return NoContent();
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error deleting tenant user {UserId}", id);
+      return StatusCode(500, new { error = "Failed to delete user", details = ex.Message });
     }
   }
 

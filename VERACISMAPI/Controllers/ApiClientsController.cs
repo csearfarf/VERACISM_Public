@@ -70,6 +70,32 @@ public class ApiClientsController : ControllerBase
         }
     }
 
+    /// <summary>Get the API client that belongs to the currently authenticated user.</summary>
+    [HttpGet("my")]
+    public async Task<IActionResult> GetMy()
+    {
+        try
+        {
+            var auth0UserId = User.FindFirst("sub")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(auth0UserId))
+                return Unauthorized(new { error = "Invalid token" });
+
+            var user = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+            if (user == null) return NotFound(new { error = "User not found" });
+
+            var client = await _apiClientRepo.GetByUserIdAsync(user.Id);
+            if (client == null) return NotFound(new { error = "No API client linked to this user" });
+
+            return Ok(client);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting API client for current user");
+            return StatusCode(500, new { error = "Internal server error", details = ex.Message });
+        }
+    }
+
     /// <summary>Get a specific API client by ID.</summary>
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(long id)

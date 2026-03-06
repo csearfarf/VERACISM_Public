@@ -8,10 +8,10 @@ interface User {
     email: string;
     name: string;
     picture?: string;
-    role?: 'admin' | 'tenant';
+    role?: 'admin' | 'tenant' | 'api_integrator';
     // Add custom claims from Auth0
     'https://veracism.com/roles'?: string[];
-    'https://veracism.com/role'?: 'admin' | 'tenant';
+    'https://veracism.com/role'?: 'admin' | 'tenant' | 'api_integrator';
 }
 
 @Injectable({
@@ -160,7 +160,7 @@ export class Auth0AuthService {
      * Get user role from Auth0 user metadata
      * Role can be stored in app_metadata or user_metadata in Auth0
      */
-    getUserRole(): Observable<'admin' | 'tenant' | null> {
+    getUserRole(): Observable<'admin' | 'tenant' | 'api_integrator' | null> {
         return this.user$.pipe(
             map(user => {
                 console.log('👤 getUserRole: Starting role check');
@@ -174,46 +174,45 @@ export class Auth0AuthService {
                 console.log('🔍 Checking user role from token:', user);
                 console.log('🔍 Available properties:', Object.keys(user));
 
+                // Normalizes Auth0 role name variations to our canonical role strings.
+                // Auth0 role names (e.g. "App Integrator") differ from app_metadata values ("api_integrator").
+                const normalizeRole = (r: string): 'admin' | 'tenant' | 'api_integrator' | null => {
+                    const v = r.toLowerCase().replace(/\s+/g, '_');
+                    if (v === 'admin' || v === 'admins' || v === 'superadmin') return 'admin';
+                    if (v === 'api_integrator' || v === 'api_integrators'
+                        || v === 'app_integrator' || v === 'app_integrators'
+                        || v === 'itoffice') return 'api_integrator';
+                    if (v === 'tenant' || v === 'tenants' || v === 'adminoffice') return 'tenant';
+                    return null;
+                };
+
                 // Check custom claim first (recommended approach)
                 if (user['https://veracism.com/role']) {
                     const role = user['https://veracism.com/role'];
                     console.log('✓ Found role in custom claim:', role);
-                    console.log('✓ Converting to lowercase:', role.toLowerCase());
-                    return role.toLowerCase() as 'admin' | 'tenant';
+                    const normalized = normalizeRole(role);
+                    console.log('✓ Normalized role:', normalized);
+                    if (normalized) return normalized;
                 }
 
-                // Check roles array (case-insensitive, handles both singular and plural)
+                // Check roles array
                 if (user['https://veracism.com/roles']) {
                     const roles = user['https://veracism.com/roles'];
                     console.log('✓ Found roles array:', roles);
-                    console.log('✓ Roles array type:', typeof roles, Array.isArray(roles));
-
-                    // Convert to lowercase for comparison
-                    const lowerRoles = roles.map(r => {
-                        console.log('  - Processing role:', r, '→', r.toLowerCase());
-                        return r.toLowerCase();
-                    });
-                    console.log('✓ Lowercase roles:', lowerRoles);
-
-                    // Check for admin (singular or plural)
-                    if (lowerRoles.includes('admin') || lowerRoles.includes('admins')) {
-                        console.log('✓ Found "admin/admins" in roles array, returning admin');
-                        return 'admin';
-                    }
-                    // Check for tenant (singular or plural)
-                    if (lowerRoles.includes('tenant') || lowerRoles.includes('tenants')) {
-                        console.log('✓ Found "tenant/tenants" in roles array, returning tenant');
-                        return 'tenant';
+                    for (const r of roles) {
+                        const normalized = normalizeRole(r);
+                        if (normalized) {
+                            console.log('✓ Matched role from array:', r, '→', normalized);
+                            return normalized;
+                        }
                     }
                 }
 
-                // Fallback to user metadata role (normalize plural to singular)
+                // Fallback to user metadata role
                 if (user.role) {
                     console.log('✓ Found role in user metadata:', user.role);
-                    const normalizedRole = user.role.toLowerCase();
-                    if (normalizedRole === 'admins') return 'admin';
-                    if (normalizedRole === 'tenants') return 'tenant';
-                    return normalizedRole as 'admin' | 'tenant';
+                    const normalized = normalizeRole(user.role);
+                    if (normalized) return normalized;
                 }
 
                 console.log('⚠️ No role found in any location, defaulting to tenant');
@@ -383,7 +382,7 @@ export class Auth0AuthService {
     /**
      * Check if user has specific role
      */
-    hasRole(role: 'admin' | 'tenant'): Observable<boolean> {
+    hasRole(role: 'admin' | 'tenant' | 'api_integrator'): Observable<boolean> {
         return this.getUserRole().pipe(
             map(userRole => userRole === role)
         );
@@ -401,5 +400,12 @@ export class Auth0AuthService {
      */
     isTenant(): Observable<boolean> {
         return this.hasRole('tenant');
+    }
+
+    /**
+     * Check if user is an API integrator
+     */
+    isApiIntegrator(): Observable<boolean> {
+        return this.hasRole('api_integrator');
     }
 }
