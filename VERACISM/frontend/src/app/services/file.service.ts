@@ -482,6 +482,32 @@ export class FileService {
         );
     }
 
+    exportAuditLogsCsv(tenantId?: number, actor?: string, action?: string, pageSize: number = 1000): Observable<Blob> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                let url = `${this.apiUrl}/admin/audit/export/csv?pageSize=${pageSize}`;
+                if (tenantId) url += `&tenantId=${tenantId}`;
+                if (actor) url += `&actor=${encodeURIComponent(actor)}`;
+                if (action) url += `&action=${encodeURIComponent(action)}`;
+                return this.http.get(url, { headers, responseType: 'blob' });
+            })
+        );
+    }
+
+    exportAuditLogsPdf(tenantId?: number, actor?: string, action?: string, pageSize: number = 1000): Observable<Blob> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                let url = `${this.apiUrl}/admin/audit/export/pdf?pageSize=${pageSize}`;
+                if (tenantId) url += `&tenantId=${tenantId}`;
+                if (actor) url += `&actor=${encodeURIComponent(actor)}`;
+                if (action) url += `&action=${encodeURIComponent(action)}`;
+                return this.http.get(url, { headers, responseType: 'blob' });
+            })
+        );
+    }
+
     // -------------------------------------------------------
     // API Clients API
     // -------------------------------------------------------

@@ -33,8 +33,30 @@ import { FileService } from '../../../../services/file.service';
     template: `
         <div class="p-4">
             <div class="mb-6">
-                <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">Audit Logs</h1>
-                <p class="text-lg text-600 mb-0">View all system activity and security events</p>
+                <div class="flex justify-between items-start">
+                    <div>
+                        <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">Audit Logs</h1>
+                        <p class="text-lg text-600 mb-0">View all system activity and security events</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <p-button 
+                            label="Export CSV" 
+                            icon="pi pi-file-excel" 
+                            severity="secondary"
+                            [outlined]="true"
+                            (onClick)="exportCsv()"
+                            [loading]="exporting === 'csv'"
+                            [disabled]="exporting !== null" />
+                        <p-button 
+                            label="Export PDF" 
+                            icon="pi pi-file-pdf" 
+                            severity="secondary"
+                            [outlined]="true"
+                            (onClick)="exportPdf()"
+                            [loading]="exporting === 'pdf'"
+                            [disabled]="exporting !== null" />
+                    </div>
+                </div>
             </div>
 
             <!-- Filters -->
@@ -132,6 +154,7 @@ export class AuditSettings implements OnInit {
     totalCount = 0;
     page = 1;
     pageSize = 20;
+    exporting: 'csv' | 'pdf' | null = null;
 
     dateRange: Date[] = [];
     selectedTenantId: number | null = null;
@@ -189,5 +212,62 @@ export class AuditSettings implements OnInit {
     applyFilters() {
         this.page = 1;
         this.loadLogs();
+    }
+
+    exportCsv() {
+        this.exporting = 'csv';
+        this.fileService.exportAuditLogsCsv(
+            this.selectedTenantId ?? undefined,
+            this.actorFilter || undefined,
+            this.selectedAction ?? undefined,
+            5000 // Export up to 5000 records
+        ).subscribe({
+            next: (blob) => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `audit-logs-${new Date().toISOString().split('T')[0]}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+                this.exporting = null;
+            },
+            error: (err) => {
+                console.error('Export CSV failed:', err);
+                alert('Failed to export audit logs as CSV. Please try again.');
+                this.exporting = null;
+            }
+        });
+    }
+
+    exportPdf() {
+        this.exporting = 'pdf';
+        this.fileService.exportAuditLogsPdf(
+            this.selectedTenantId ?? undefined,
+            this.actorFilter || undefined,
+            this.selectedAction ?? undefined,
+            5000 // Export up to 5000 records
+        ).subscribe({
+            next: (blob) => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `audit-logs-${new Date().toISOString().split('T')[0]}.html`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+                this.exporting = null;
+                
+                // Open the HTML file in a new tab so user can print to PDF
+                window.open(url, '_blank');
+            },
+            error: (err) => {
+                console.error('Export PDF failed:', err);
+                alert('Failed to export audit logs as PDF. Please try again.');
+                this.exporting = null;
+            }
+        });
     }
 }
