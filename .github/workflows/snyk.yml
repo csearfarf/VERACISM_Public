@@ -10,8 +10,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  snyk:
-    name: Scan ${{ matrix.name }}
+  open-source:
+    name: Open Source - ${{ matrix.name }}
     runs-on: ubuntu-latest
 
     strategy:
@@ -49,7 +49,7 @@ jobs:
         working-directory: ${{ matrix.path }}
         run: npm install
 
-      - name: Run Snyk test for Node project
+      - name: Run Snyk Open Source test for Node project
         if: matrix.type == 'node'
         working-directory: ${{ matrix.path }}
         run: snyk test --file=package.json
@@ -67,9 +67,37 @@ jobs:
         working-directory: ${{ matrix.path }}
         run: dotnet restore ${{ matrix.projectFile }}
 
-      - name: Run Snyk test for .NET project
+      - name: Run Snyk Open Source test for .NET project
         if: matrix.type == 'dotnet'
         working-directory: ${{ matrix.path }}
         run: snyk test --file=obj/project.assets.json --package-manager=nuget
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
+  code-analysis:
+    name: Code Analysis - ${{ matrix.name }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lighthouse-encryption-service
+            path: lighthouse-encryption-service
+          - name: VERACISM Frontend
+            path: VERACISM/frontend
+          - name: VERACISMAPI
+            path: VERACISMAPI
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Snyk CLI
+        uses: snyk/actions/setup@master
+
+      - name: Run Snyk Code test
+        working-directory: ${{ matrix.path }}
+        run: snyk code test --report
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
