@@ -5,13 +5,25 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { ApiConfig } from '../../../services/api.config';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { ButtonModule } from 'primeng/button';
+import { ToolbarModule } from 'primeng/toolbar';
 import { TenantsCrudTableWidget } from './components/tenantscrudtablewidget';
 import { TenantUserEditDialog } from './components/tenant-user-edit-dialog';
+import { NewTenantUserDialog } from './components/new-tenant-user-dialog';
 
 @Component({
     selector: 'app-tenants',
     standalone: true,
-    imports: [CommonModule, ToastModule, ConfirmDialogModule, TenantsCrudTableWidget, TenantUserEditDialog],
+    imports: [
+        CommonModule,
+        ToastModule,
+        ConfirmDialogModule,
+        ButtonModule,
+        ToolbarModule,
+        TenantsCrudTableWidget,
+        TenantUserEditDialog,
+        NewTenantUserDialog
+    ],
     template: `
         <div class="p-4">
             <div class="mb-6">
@@ -19,9 +31,15 @@ import { TenantUserEditDialog } from './components/tenant-user-edit-dialog';
                 <p class="text-lg text-600 mb-0">Manage all tenant accounts and their settings</p>
             </div>
 
-            <app-tenants-crud-table-widget 
-                (editUser)="onEditUser($event)" 
-                (deleteUser)="onDeleteUser($event)" 
+            <p-toolbar styleClass="mb-6">
+                <ng-template #start>
+                    <p-button label="New Tenant User" icon="pi pi-plus" severity="secondary" (onClick)="showNewUserDialog = true" />
+                </ng-template>
+            </p-toolbar>
+
+            <app-tenants-crud-table-widget
+                (editUser)="onEditUser($event)"
+                (deleteUser)="onDeleteUser($event)"
             />
         </div>
 
@@ -29,6 +47,11 @@ import { TenantUserEditDialog } from './components/tenant-user-edit-dialog';
             [(visible)]="showEditDialog"
             [userId]="selectedUserId"
             (userSaved)="onUserSaved()"
+        />
+
+        <app-new-tenant-user-dialog
+            [(visible)]="showNewUserDialog"
+            (userInvited)="onUserInvited()"
         />
 
         <p-confirmdialog [style]="{ width: '450px' }" />
@@ -42,27 +65,23 @@ export class Tenants implements OnInit {
 
     @ViewChild(TenantsCrudTableWidget) tableWidget!: TenantsCrudTableWidget;
 
-    showEditDialog: boolean = false;
-    selectedUserId: string = '';
+    showEditDialog = false;
+    showNewUserDialog = false;
+    selectedUserId = '';
 
     constructor(
         private messageService: MessageService,
         private confirmationService: ConfirmationService
-    ) { }
+    ) {}
 
-    ngOnInit() {
-        // Table loads its own data
-    }
+    ngOnInit() {}
 
     onEditUser(userId: string) {
-
         this.selectedUserId = userId;
         this.showEditDialog = true;
     }
 
     onDeleteUser(userId: string) {
-        console.log('🗑️ Deleting user:', userId);
-
         this.confirmationService.confirm({
             message: 'Are you sure you want to delete this user?',
             header: 'Confirm Delete',
@@ -76,11 +95,9 @@ export class Tenants implements OnInit {
                             detail: 'User deleted successfully',
                             life: 3000
                         });
-                        // Refresh table
                         this.tableWidget.refreshTable();
                     },
-                    error: (error) => {
-                        console.error('❌ Error deleting user:', error);
+                    error: () => {
                         this.messageService.add({
                             severity: 'error',
                             summary: 'Error',
@@ -94,14 +111,22 @@ export class Tenants implements OnInit {
     }
 
     onUserSaved() {
-        console.log('✅ User saved, refreshing table');
         this.messageService.add({
             severity: 'success',
             summary: 'Success',
             detail: 'User updated successfully',
             life: 3000
         });
-        // Refresh table
+        this.tableWidget.refreshTable();
+    }
+
+    onUserInvited() {
+        this.messageService.add({
+            severity: 'success',
+            summary: 'Invitation Sent',
+            detail: 'Tenant user invited successfully. They will receive an email shortly.',
+            life: 5000
+        });
         this.tableWidget.refreshTable();
     }
 }

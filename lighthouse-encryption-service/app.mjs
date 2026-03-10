@@ -205,6 +205,111 @@ app.get("/download-encrypted/:cid", requireApiKey, async (req, res) => {
 })
 
 
+
+// Balance checking endpoint
+app.get("/balance", requireApiKey, async (req, res) => {
+  try {
+    const balance = await lighthouse.getBalance(LIGHTHOUSE_API_KEY)
+    
+    res.json({
+      balance: balance.data.dataLimit,
+      used: balance.data.dataUsed,
+      remaining: balance.data.dataLimit - balance.data.dataUsed
+    })
+  } catch (err) {
+    console.error('[Balance] Error:', err.message)
+    res.status(500).json({
+      error: "Failed to get balance",
+      details: err.message
+    })
+  }
+})
+
+// Wallet info endpoint
+app.get("/wallet", requireApiKey, async (req, res) => {
+  try {
+    const signer = new Wallet(WALLET_PRIVATE_KEY)
+    
+    res.json({
+      address: signer.address,
+      publicKey: WALLET_PUBLIC_KEY
+    })
+  } catch (err) {
+    console.error('[Wallet] Error:', err.message)
+    res.status(500).json({
+      error: "Failed to get wallet info",
+      details: err.message
+    })
+  }
+})
+
+// Get uploads endpoint
+app.get("/uploads", requireApiKey, async (req, res) => {
+  try {
+    const { publicKey, signedMessage } = await getSignedMessage()
+    
+    // Use the API key method instead of signed message for getUploads
+    const uploads = await lighthouse.getUploads(LIGHTHOUSE_API_KEY)
+    
+    // Enhanced response with more details
+    const uploadsData = uploads.data.fileList || []
+    const enhancedUploads = uploadsData.map(upload => ({
+      cid: upload.cid || upload.hash,
+      fileName: upload.fileName,
+      mimeType: upload.mimeType,
+      size: upload.fileSizeInBytes,
+      uploadedAt: upload.createdAt,
+      publicKey: upload.publicKey,
+      encrypted: upload.encrypted !== false // Default to true unless explicitly false
+    }))
+    
+    res.json({
+      uploads: enhancedUploads,
+      totalUploads: enhancedUploads.length,
+      totalSize: enhancedUploads.reduce((sum, upload) => sum + (upload.size || 0), 0),
+      walletAddress: publicKey
+    })
+  } catch (err) {
+    console.error('[Uploads] Error:', err.message)
+    res.status(500).json({
+      error: "Failed to get uploads",
+      details: err.message
+    })
+  }
+})
+
+
+
+// Deal status endpoint
+app.get("/deal-status/:cid", requireApiKey, async (req, res) => {
+  try {
+    const cid = req.params.cid
+    
+    console.log(`[Deal Status] Checking deal status for CID: ${cid}`)
+    
+    const dealStatus = await lighthouse.dealStatus(cid)
+    
+    res.json({
+      cid: cid,
+      dealStatus: dealStatus.data.dealStatus,
+      fileName: dealStatus.data.fileName,
+      fileSizeInBytes: dealStatus.data.fileSizeInBytes,
+      dealInfo: dealStatus.data.dealInfo || [],
+      pieceCommitment: dealStatus.data.pieceCommitment,
+      lastUpdate: dealStatus.data.lastUpdate
+    })
+  } catch (err) {
+    console.error('[Deal Status] Error:', err.message)
+    res.status(500).json({
+      error: "Failed to get deal status",
+      details: err.message,
+      cid: req.params.cid
+    })
+  }
+})
+
+
+
 const port = process.env.PORT || 4001
 const server = app.listen(port, () => {
   console.log(`Lighthouse encryption service listening on port ${port}`)

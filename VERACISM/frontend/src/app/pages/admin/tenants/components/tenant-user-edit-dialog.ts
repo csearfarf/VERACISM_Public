@@ -261,8 +261,6 @@ export class TenantUserEditDialog implements OnInit, OnChanges {
             isActive: this.isActive
         };
 
-        console.table(updatePayload);
-        alert(`Saving role: ${updatePayload.roleCode} (roleId: ${updatePayload.role})`);
 
         this.http.put(`${this.baseUrl}/Users/${this.userId}`, updatePayload).subscribe({
             next: () => {

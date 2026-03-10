@@ -57,6 +57,16 @@ public class UpdateTenantUserRequest
   public List<string>? Scopes { get; set; }
 }
 
+public class AdminInviteTenantUserRequest
+{
+  public string Email { get; set; } = string.Empty;
+  public string DisplayName { get; set; } = string.Empty;
+  /// <summary>ID of an existing tenant. Required when TenantName is not provided.</summary>
+  public int? TenantId { get; set; }
+  /// <summary>Name of a new tenant to create. Required when TenantId is not provided.</summary>
+  public string? TenantName { get; set; }
+}
+
 public class AcceptUserRequest
 {
   public Guid UserId { get; set; }

@@ -141,7 +141,8 @@ export class AuditSettings implements OnInit {
     tenantOptions: { label: string; value: number | null }[] = [{ label: 'All Tenants', value: null }];
     actionOptions: string[] = [
         'document.uploaded', 'document.verified',
-        'user.registered', 'user.approved', 'user.deactivated', 'user.activated',
+        'user.registered', 'user.approved', 'user.updated', 'user.deactivated', 'user.activated', 'user.deleted',
+        'tenant_user.invited', 'tenant_user.updated', 'tenant_user.deleted',
         'tenant.created', 'tenant.updated'
     ];
 

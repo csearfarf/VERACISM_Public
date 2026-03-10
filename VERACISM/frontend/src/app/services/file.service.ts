@@ -579,4 +579,17 @@ export class FileService {
             })
         );
     }
+
+    adminInviteTenantUser(payload: { email: string; displayName: string; tenantId?: number; tenantName?: string }): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' });
+                return this.http.post<any>(`${this.apiUrl}/users/admin-invite`, payload, { headers });
+            })
+        );
+    }
+
+    checkUserExists(email: string): Observable<{ exists: boolean; isActive: boolean; role: string | null }> {
+        return this.http.get<any>(`${this.apiUrl}/users/check-exists`, { params: { email } });
+    }
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Text.Json;
 using VERACISMAPI.Models;
 using VERACISMAPI.Services;
 
@@ -14,6 +15,7 @@ public class UsersController : ControllerBase
   private readonly IAuth0Service _auth0Service;
   private readonly IEmailService _emailService;
   private readonly IApiClientRepository _apiClientRepo;
+  private readonly IAuditRepository _auditRepository;
   private readonly ILogger<UsersController> _logger;
   private readonly IConfiguration _configuration;
 
@@ -23,6 +25,7 @@ public class UsersController : ControllerBase
       IAuth0Service auth0Service,
       IEmailService emailService,
       IApiClientRepository apiClientRepo,
+      IAuditRepository auditRepository,
       ILogger<UsersController> logger,
       IConfiguration configuration)
   {
@@ -31,9 +34,27 @@ public class UsersController : ControllerBase
     _auth0Service = auth0Service;
     _emailService = emailService;
     _apiClientRepo = apiClientRepo;
+    _auditRepository = auditRepository;
     _logger = logger;
     _configuration = configuration;
   }
+
+  // Resolves the calling admin's email from JWT claims for audit actor field
+  private string? ActorEmail =>
+      User.FindFirst("https://veracism.com/email")?.Value
+      ?? User.FindFirst("email")?.Value
+      ?? User.FindFirst("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress")?.Value;
+
+  private Task AuditAsync(string action, string entityType, Guid entityId, int tenantId, object? meta = null) =>
+      _auditRepository.LogAsync(new CreateAuditEventRequest
+      {
+          TenantId = tenantId,
+          ActorUpn = ActorEmail,
+          Action = action,
+          EntityType = entityType,
+          EntityId = BitConverter.ToInt64(entityId.ToByteArray(), 0),
+          MetaJson = meta is null ? null : JsonSerializer.Serialize(meta)
+      });
 
   /// <summary>
   /// Register a new user and tenant (Public endpoint - no authentication required)
@@ -109,6 +130,9 @@ public class UsersController : ControllerBase
           "User pre-registered: {Email}, TenantId: {TenantId}. Waiting for Google login and admin approval.",
           request.EmailAddress, tenantId);
 
+      await AuditAsync("user.registered", "User", createdUser.Id, tenantId,
+          new { email = createdUser.Email, organizationName = request.OrganizationName, tenantId });
+
       // Send registration email
       try
       {
@@ -161,10 +185,15 @@ public class UsersController : ControllerBase
 
       var updatedUser = await _userRepository.UpdateAsync(user);
 
-      // Update role in Auth0
+      // Update role in Auth0 (RBAC role + app_metadata.role for the Auth0 Action)
       await _auth0Service.AssignRoleToUserAsync(user.Auth0UserId, request.Role);
+      var acceptMetaRole = request.Role switch { "1" => "admin", "4" => "api_integrator", _ => "tenant" };
+      await _auth0Service.SetAppMetadataRoleAsync(user.Auth0UserId, acceptMetaRole);
 
       _logger.LogInformation("User {UserId} accepted with role {Role}", id, request.Role);
+
+      await AuditAsync("user.approved", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
+          new { email = updatedUser.Email, role = request.Role, tenantId = updatedUser.TenantId });
 
       return Ok(MapToUserResponse(updatedUser));
     }
@@ -385,8 +414,20 @@ public class UsersController : ControllerBase
       }
 
       if (!string.IsNullOrEmpty(roleid))
+      {
         await _auth0Service.AssignRoleByIdAsync(user.Auth0UserId, roleid, user.RoleCode);
+        var updateMetaRole = user.RoleCode switch
+        {
+          "SUPER_ADMIN" => "admin",
+          "IT_OFFICE" => "api_integrator",
+          _ => "tenant"
+        };
+        await _auth0Service.SetAppMetadataRoleAsync(user.Auth0UserId, updateMetaRole);
+      }
       _logger.LogInformation("User {UserId} role updated to {RoleCode}", id, roleid);
+
+      await AuditAsync("user.updated", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
+          new { email = updatedUser.Email, roleCode = updatedUser.RoleCode, isActive = updatedUser.IsActive });
 
       return Ok(MapToUserResponse(updatedUser));
     }
@@ -422,6 +463,9 @@ public class UsersController : ControllerBase
 
       _logger.LogInformation("User {UserId} deleted", id);
 
+      await AuditAsync("user.deleted", "User", user.Id, user.TenantId ?? 0,
+          new { email = user.Email });
+
       return NoContent();
     }
     catch (Exception ex)
@@ -452,6 +496,9 @@ public class UsersController : ControllerBase
       var updatedUser = await _userRepository.UpdateAsync(user);
 
       _logger.LogInformation("User {UserId} deactivated", id);
+
+      await AuditAsync("user.deactivated", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
+          new { email = updatedUser.Email });
 
       return Ok(MapToUserResponse(updatedUser));
     }
@@ -489,6 +536,9 @@ public class UsersController : ControllerBase
       string roleId = user.Role == "1"
         ? (_configuration["Auth0:RoleIds:SuperAdmin"] ?? "rol_7LQBd0OCRqoKMvOD")
         : (_configuration["Auth0:RoleIds:AdminOffice"] ?? "rol_Fq9JucJYbUzdO9Bi");
+      // app_metadata.role is what the Auth0 Action uses to set token claims.
+      // RBAC role assignments alone are intentionally ignored by the Action.
+      string metaRole = user.Role switch { "1" => "admin", "4" => "api_integrator", _ => "tenant" };
       _logger.LogInformation("User {Email} has role: {Role} → Auth0 Role: {RoleName} ({RoleId})", user.Email, user.Role, roleName, roleId);
 
       // Check if Auth0UserId is still a placeholder (pending|email)
@@ -515,10 +565,11 @@ public class UsersController : ControllerBase
               _logger.LogInformation("Linking user {Email} to Google OAuth account: {Auth0UserId}", user.Email, googleUser);
               user.Auth0UserId = googleUser;
 
-              // Assign Auth0 RBAC role directly by ID
+              // Assign Auth0 RBAC role and app_metadata.role (used by the Auth0 Action for token claims)
               _logger.LogInformation("Assigning Auth0 Role '{RoleName}' (ID: {RoleId}) to user {Auth0UserId}", roleName, roleId, googleUser);
               await _auth0Service.AssignRoleByIdAsync(googleUser, roleId, roleName);
-              _logger.LogInformation("✅ Successfully assigned Auth0 Role '{RoleName}' to user {Auth0UserId}", roleName, googleUser);
+              await _auth0Service.SetAppMetadataRoleAsync(googleUser, metaRole);
+              _logger.LogInformation("✅ Successfully assigned Auth0 Role '{RoleName}' and app_metadata.role='{MetaRole}' to user {Auth0UserId}", roleName, metaRole, googleUser);
             }
             else
             {
@@ -545,7 +596,8 @@ public class UsersController : ControllerBase
         try
         {
           await _auth0Service.AssignRoleByIdAsync(user.Auth0UserId, roleId, roleName);
-          _logger.LogInformation("✅ Successfully assigned Auth0 Role '{RoleName}' to user {Auth0UserId}", roleName, user.Auth0UserId);
+          await _auth0Service.SetAppMetadataRoleAsync(user.Auth0UserId, metaRole);
+          _logger.LogInformation("✅ Successfully assigned Auth0 Role '{RoleName}' and app_metadata.role='{MetaRole}' to user {Auth0UserId}", roleName, metaRole, user.Auth0UserId);
         }
         catch (Exception auth0Ex)
         {
@@ -568,6 +620,9 @@ public class UsersController : ControllerBase
       _logger.LogInformation("   - Auth0UserId: {Auth0UserId}", updatedUser.Auth0UserId);
       _logger.LogInformation("   - IsActive: {IsActive}", updatedUser.IsActive);
       _logger.LogInformation("   - Role: {Role} ({RoleName})", updatedUser.Role, roleName);
+
+      await AuditAsync("user.activated", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
+          new { email = updatedUser.Email, roleName });
 
       // Send activation email
       try
@@ -787,12 +842,95 @@ public class UsersController : ControllerBase
       catch (Exception ex) { _logger.LogWarning(ex, "Could not send invite email for {Email}", request.Email); }
 
       _logger.LogInformation("Tenant user invited: {Email} in tenant {TenantId}", request.Email, tenantId);
+      await AuditAsync("tenant_user.invited", "User", createdUser.Id, tenantId,
+          new { email = createdUser.Email, displayName = createdUser.DisplayName, tenantId });
       return CreatedAtAction(nameof(GetById), new { id = createdUser.Id }, MapToUserResponse(createdUser));
     }
     catch (Exception ex)
     {
       _logger.LogError(ex, "Error inviting tenant user");
       return StatusCode(500, new { error = "Failed to invite user", details = ex.Message });
+    }
+  }
+
+  /// <summary>Admin creates a new tenant (ADMIN_OFFICE) user in any tenant and sends invite email.</summary>
+  [HttpPost("admin-invite")]
+  [Authorize(Policy = "AdminOnly")]
+  [ProducesResponseType(StatusCodes.Status201Created)]
+  [ProducesResponseType(StatusCodes.Status409Conflict)]
+  public async Task<IActionResult> AdminInviteTenantUser([FromBody] AdminInviteTenantUserRequest request)
+  {
+    try
+    {
+      if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.DisplayName))
+        return BadRequest(new { error = "Email and display name are required" });
+
+      if (!request.TenantId.HasValue && string.IsNullOrWhiteSpace(request.TenantName))
+        return BadRequest(new { error = "Either an existing organization or a new organization name is required" });
+
+      var existing = await _userRepository.GetByEmailAsync(request.Email);
+      if (existing != null)
+        return Conflict(new { error = "A user with this email already exists in the system" });
+
+      // Resolve or create the tenant
+      int resolvedTenantId;
+      if (request.TenantId.HasValue)
+      {
+        var tenant = await _tenantRepository.GetByIdAsync(request.TenantId.Value);
+        if (tenant == null)
+          return BadRequest(new { error = "Organization not found" });
+        resolvedTenantId = request.TenantId.Value;
+      }
+      else
+      {
+        // Check if a tenant with that name already exists; reuse if so
+        var existingTenant = await _tenantRepository.GetByNameAsync(request.TenantName!.Trim());
+        if (existingTenant != null)
+        {
+          resolvedTenantId = existingTenant.Id;
+        }
+        else
+        {
+          var newTenant = await _tenantRepository.CreateAsync(new Tenant
+          {
+            Name = request.TenantName!.Trim(),
+            Code = request.TenantName!.Trim().ToUpper().Replace(" ", "_")[..Math.Min(20, request.TenantName!.Trim().Length)],
+            IsActive = true
+          });
+          resolvedTenantId = newTenant.Id;
+          _logger.LogInformation("Created new tenant '{Name}' with ID {TenantId}", newTenant.Name, newTenant.Id);
+        }
+      }
+
+      var callerAuth0Id = User.FindFirst("sub")?.Value
+          ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+      var caller = callerAuth0Id != null ? await _userRepository.GetByAuth0UserIdAsync(callerAuth0Id) : null;
+      var invitedByName = caller?.DisplayName ?? caller?.Email ?? "Administrator";
+
+      var user = new User
+      {
+        Auth0UserId = $"pending|{request.Email}",
+        Email = request.Email,
+        DisplayName = request.DisplayName,
+        Role = "2",        // ADMIN_OFFICE / tenant
+        RoleCode = "ADMIN_OFFICE",
+        IsActive = true,
+        TenantId = resolvedTenantId
+      };
+      var createdUser = await _userRepository.CreateAsync(user);
+
+      try { await _emailService.SendTenantInviteEmailAsync(request.Email, request.DisplayName, invitedByName); }
+      catch (Exception ex) { _logger.LogWarning(ex, "Could not send invite email for {Email}", request.Email); }
+
+      _logger.LogInformation("Admin invited tenant user: {Email} in tenant {TenantId}", request.Email, resolvedTenantId);
+      await AuditAsync("tenant_user.invited", "User", createdUser.Id, resolvedTenantId,
+          new { email = createdUser.Email, displayName = createdUser.DisplayName, tenantId = resolvedTenantId, invitedBy = invitedByName });
+      return CreatedAtAction(nameof(GetById), new { id = createdUser.Id }, MapToUserResponse(createdUser));
+    }
+    catch (Exception ex)
+    {
+      _logger.LogError(ex, "Error inviting tenant user (admin)");
+      return StatusCode(500, new { error = "Failed to invite tenant user", details = ex.Message });
     }
   }
 
@@ -840,6 +978,8 @@ public class UsersController : ControllerBase
         }
       }
 
+      await AuditAsync("tenant_user.updated", "User", updatedUser.Id, tenantId,
+          new { email = updatedUser.Email, displayName = updatedUser.DisplayName });
       return Ok(MapToUserResponse(updatedUser));
     }
     catch (Exception ex)
@@ -882,6 +1022,8 @@ public class UsersController : ControllerBase
       await _userRepository.DeleteAsync(id);
 
       _logger.LogInformation("Tenant user {UserId} deleted from tenant {TenantId}", id, tenantId);
+      await AuditAsync("tenant_user.deleted", "User", user.Id, tenantId,
+          new { email = user.Email, displayName = user.DisplayName });
       return NoContent();
     }
     catch (Exception ex)

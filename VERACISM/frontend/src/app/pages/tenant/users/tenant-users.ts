@@ -1,16 +1,19 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
+import { Table, TableModule } from 'primeng/table';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { TableModule } from 'primeng/table';
-import { ButtonModule } from 'primeng/button';
 import { ToolbarModule } from 'primeng/toolbar';
+import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { TagModule } from 'primeng/tag';
+import { InputIconModule } from 'primeng/inputicon';
+import { IconFieldModule } from 'primeng/iconfield';
+import { MessageModule } from 'primeng/message';
 import { FileService } from '../../../services/file.service';
 import { forkJoin } from 'rxjs';
 
@@ -27,83 +30,96 @@ const AVAILABLE_SCOPES = [
     imports: [
         CommonModule,
         FormsModule,
+        TableModule,
         ToastModule,
         ConfirmDialogModule,
-        TableModule,
-        ButtonModule,
         ToolbarModule,
+        ButtonModule,
         DialogModule,
         InputTextModule,
         MultiSelectModule,
-        TagModule
+        TagModule,
+        InputIconModule,
+        IconFieldModule,
+        MessageModule
     ],
     template: `
+        <p-toast />
+        <p-confirmdialog [style]="{ width: '450px' }" />
+
         <div class="p-4">
             <div class="mb-6">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">User Management</h1>
-                <p class="text-lg text-600 mb-0">Manage users in your tenant account</p>
+                <p class="text-lg text-600 mb-0">Manage API integrator users in your tenant</p>
             </div>
 
-            <p-toolbar styleClass="mb-4">
-                <ng-template pTemplate="start">
-                    <p-button
-                        label="Create User"
-                        icon="pi pi-plus"
-                        severity="success"
-                        (onClick)="openCreateDialog()"
-                    />
+            <p-toolbar styleClass="mb-6">
+                <ng-template #start>
+                    <p-button label="Create User" icon="pi pi-plus" severity="secondary" (onClick)="openCreateDialog()" />
                 </ng-template>
             </p-toolbar>
 
             <p-table
+                #dt
                 [value]="users"
                 [loading]="loading"
-                [paginator]="true"
                 [rows]="10"
-                [rowsPerPageOptions]="[10, 25, 50]"
-                styleClass="p-datatable-gridlines"
+                [paginator]="true"
+                [globalFilterFields]="['email', 'displayName']"
                 [tableStyle]="{ 'min-width': '60rem' }"
+                [rowHover]="true"
+                dataKey="id"
+                currentPageReportTemplate="Showing {first} to {last} of {totalRecords} users"
+                [showCurrentPageReport]="true"
+                [rowsPerPageOptions]="[10, 25, 50]"
             >
-                <ng-template pTemplate="header">
+                <ng-template #caption>
+                    <div class="flex items-center justify-between">
+                        <h5 class="m-0">Users</h5>
+                        <p-iconfield>
+                            <p-inputicon styleClass="pi pi-search" />
+                            <input pInputText type="text" (input)="onGlobalFilter($event)" placeholder="Search..." />
+                        </p-iconfield>
+                    </div>
+                </ng-template>
+
+                <ng-template #header>
                     <tr>
-                        <th>Email</th>
-                        <th>Name</th>
-                        <th>Scopes</th>
-                        <th style="width: 10rem">Actions</th>
+                        <th pSortableColumn="email" style="min-width:16rem">
+                            Email
+                            <p-sortIcon field="email" />
+                        </th>
+                        <th pSortableColumn="displayName" style="min-width:14rem">
+                            Name
+                            <p-sortIcon field="displayName" />
+                        </th>
+                        <th style="min-width:20rem">Scopes</th>
+                        <th style="min-width:10rem"></th>
                     </tr>
                 </ng-template>
-                <ng-template pTemplate="body" let-user>
+
+                <ng-template #body let-user>
                     <tr>
                         <td>{{ user.email }}</td>
                         <td>{{ user.displayName || '—' }}</td>
                         <td>
-                            <span *ngFor="let scope of user.scopes" class="mr-1">
-                                <p-tag [value]="scope" severity="info" />
-                            </span>
-                            <span *ngIf="!user.scopes || user.scopes.length === 0" class="text-500">—</span>
+                            <div class="flex flex-wrap gap-1">
+                                <p-tag *ngFor="let scope of user.scopes" [value]="scope" severity="secondary" />
+                                <span *ngIf="!user.scopes || user.scopes.length === 0" class="text-surface-400">—</span>
+                            </div>
                         </td>
                         <td>
-                            <p-button
-                                icon="pi pi-pencil"
-                                [rounded]="true"
-                                [outlined]="true"
-                                severity="info"
-                                (onClick)="openEditDialog(user)"
-                                styleClass="mr-2"
-                            />
-                            <p-button
-                                icon="pi pi-trash"
-                                [rounded]="true"
-                                [outlined]="true"
-                                severity="danger"
-                                (onClick)="confirmDelete(user)"
-                            />
+                            <p-button icon="pi pi-pencil" class="mr-2" [rounded]="true" [outlined]="true" (click)="openEditDialog(user)" />
+                            <p-button icon="pi pi-trash" severity="danger" [rounded]="true" [outlined]="true" (click)="confirmDelete(user)" />
                         </td>
                     </tr>
                 </ng-template>
-                <ng-template pTemplate="emptymessage">
+
+                <ng-template #emptymessage>
                     <tr>
-                        <td colspan="4" class="text-center py-4 text-500">No users found.</td>
+                        <td colspan="4" class="text-center py-8 text-600">
+                            No users found. Click "Create User" to add one.
+                        </td>
                     </tr>
                 </ng-template>
             </p-table>
@@ -117,35 +133,38 @@ const AVAILABLE_SCOPES = [
             [style]="{ width: '480px' }"
             [closable]="!saving"
         >
-            <div class="flex flex-col gap-4 pt-2">
-                <div class="flex flex-col gap-1">
-                    <label class="font-semibold">Email <span class="text-red-500">*</span></label>
-                    <input pInputText type="email" [(ngModel)]="newUser.email" placeholder="user@example.com" />
-                    <small *ngIf="createSubmitted && !newUser.email" class="text-red-500">Email is required.</small>
+            <ng-template #content>
+                <div class="flex flex-col gap-6">
+                    <div>
+                        <label for="new-email" class="block font-bold mb-3">Email <span class="text-red-500">*</span></label>
+                        <input pInputText type="email" id="new-email" [(ngModel)]="newUser.email" placeholder="user@example.com" fluid />
+                        <small *ngIf="createSubmitted && !newUser.email" class="text-red-500">Email is required.</small>
+                    </div>
+                    <div>
+                        <label for="new-name" class="block font-bold mb-3">Name <span class="text-red-500">*</span></label>
+                        <input pInputText type="text" id="new-name" [(ngModel)]="newUser.displayName" placeholder="Full name" fluid />
+                        <small *ngIf="createSubmitted && !newUser.displayName" class="text-red-500">Name is required.</small>
+                    </div>
+                    <div>
+                        <label for="new-scopes" class="block font-bold mb-3">Scopes <span class="text-red-500">*</span></label>
+                        <p-multiselect
+                            id="new-scopes"
+                            [options]="availableScopes"
+                            [(ngModel)]="newUser.scopes"
+                            optionLabel="label"
+                            optionValue="value"
+                            placeholder="Select permissions"
+                            display="chip"
+                            styleClass="w-full"
+                            appendTo="body"
+                        />
+                        <small *ngIf="createSubmitted && newUser.scopes.length === 0" class="text-red-500">At least one scope is required.</small>
+                    </div>
                 </div>
-                <div class="flex flex-col gap-1">
-                    <label class="font-semibold">Name <span class="text-red-500">*</span></label>
-                    <input pInputText type="text" [(ngModel)]="newUser.displayName" placeholder="Full name" />
-                    <small *ngIf="createSubmitted && !newUser.displayName" class="text-red-500">Name is required.</small>
-                </div>
-                <div class="flex flex-col gap-1">
-                    <label class="font-semibold">Scopes <span class="text-red-500">*</span></label>
-                    <p-multiselect
-                        [options]="availableScopes"
-                        [(ngModel)]="newUser.scopes"
-                        optionLabel="label"
-                        optionValue="value"
-                        placeholder="Select scopes"
-                        display="chip"
-                        styleClass="w-full"
-                        appendTo="body"
-                    />
-                    <small *ngIf="createSubmitted && newUser.scopes.length === 0" class="text-red-500">At least one scope is required.</small>
-                </div>
-            </div>
-            <ng-template pTemplate="footer">
-                <p-button label="Cancel" severity="secondary" [outlined]="true" (onClick)="createDialogVisible = false" [disabled]="saving" />
-                <p-button label="Create" icon="pi pi-check" (onClick)="createUser()" [loading]="saving" />
+            </ng-template>
+            <ng-template #footer>
+                <p-button label="Cancel" icon="pi pi-times" text (click)="createDialogVisible = false" [disabled]="saving" />
+                <p-button label="Create" icon="pi pi-check" [loading]="saving" (click)="createUser()" />
             </ng-template>
         </p-dialog>
 
@@ -157,40 +176,40 @@ const AVAILABLE_SCOPES = [
             [style]="{ width: '480px' }"
             [closable]="!saving"
         >
-            <div class="flex flex-col gap-4 pt-2">
-                <div class="flex flex-col gap-1">
-                    <label class="font-semibold">Email <span class="text-red-500">*</span></label>
-                    <input pInputText type="email" [(ngModel)]="editUser.email" placeholder="user@example.com" />
-                    <small *ngIf="editSubmitted && !editUser.email" class="text-red-500">Email is required.</small>
+            <ng-template #content>
+                <div class="flex flex-col gap-6">
+                    <div>
+                        <label for="edit-email" class="block font-bold mb-3">Email <span class="text-red-500">*</span></label>
+                        <input pInputText type="email" id="edit-email" [(ngModel)]="editUserModel.email" placeholder="user@example.com" fluid />
+                        <small *ngIf="editSubmitted && !editUserModel.email" class="text-red-500">Email is required.</small>
+                    </div>
+                    <div>
+                        <label for="edit-name" class="block font-bold mb-3">Name <span class="text-red-500">*</span></label>
+                        <input pInputText type="text" id="edit-name" [(ngModel)]="editUserModel.displayName" placeholder="Full name" fluid />
+                        <small *ngIf="editSubmitted && !editUserModel.displayName" class="text-red-500">Name is required.</small>
+                    </div>
+                    <div>
+                        <label for="edit-scopes" class="block font-bold mb-3">Scopes <span class="text-red-500">*</span></label>
+                        <p-multiselect
+                            id="edit-scopes"
+                            [options]="availableScopes"
+                            [(ngModel)]="editUserModel.scopes"
+                            optionLabel="label"
+                            optionValue="value"
+                            placeholder="Select permissions"
+                            display="chip"
+                            styleClass="w-full"
+                            appendTo="body"
+                        />
+                        <small *ngIf="editSubmitted && editUserModel.scopes.length === 0" class="text-red-500">At least one scope is required.</small>
+                    </div>
                 </div>
-                <div class="flex flex-col gap-1">
-                    <label class="font-semibold">Name <span class="text-red-500">*</span></label>
-                    <input pInputText type="text" [(ngModel)]="editUser.displayName" placeholder="Full name" />
-                    <small *ngIf="editSubmitted && !editUser.displayName" class="text-red-500">Name is required.</small>
-                </div>
-                <div class="flex flex-col gap-1">
-                    <label class="font-semibold">Scopes <span class="text-red-500">*</span></label>
-                    <p-multiselect
-                        [options]="availableScopes"
-                        [(ngModel)]="editUser.scopes"
-                        optionLabel="label"
-                        optionValue="value"
-                        placeholder="Select scopes"
-                        display="chip"
-                        styleClass="w-full"
-                        appendTo="body"
-                    />
-                    <small *ngIf="editSubmitted && editUser.scopes.length === 0" class="text-red-500">At least one scope is required.</small>
-                </div>
-            </div>
-            <ng-template pTemplate="footer">
-                <p-button label="Cancel" severity="secondary" [outlined]="true" (onClick)="editDialogVisible = false" [disabled]="saving" />
-                <p-button label="Save" icon="pi pi-check" (onClick)="saveEdit()" [loading]="saving" />
+            </ng-template>
+            <ng-template #footer>
+                <p-button label="Cancel" icon="pi pi-times" text (click)="editDialogVisible = false" [disabled]="saving" />
+                <p-button label="Save" icon="pi pi-check" [loading]="saving" (click)="saveEdit()" />
             </ng-template>
         </p-dialog>
-
-        <p-confirmdialog [style]="{ width: '450px' }" />
-        <p-toast />
     `,
     providers: [MessageService, ConfirmationService]
 })
@@ -198,6 +217,8 @@ export class TenantUsers implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
+
+    @ViewChild('dt') dt!: Table;
 
     users: any[] = [];
     loading = false;
@@ -211,10 +232,14 @@ export class TenantUsers implements OnInit {
 
     editDialogVisible = false;
     editSubmitted = false;
-    editUser = { id: '', email: '', displayName: '', scopes: [] as string[] };
+    editUserModel = { id: '', email: '', displayName: '', scopes: [] as string[] };
 
     ngOnInit() {
         this.loadUsers();
+    }
+
+    onGlobalFilter(event: Event) {
+        this.dt.filterGlobal((event.target as HTMLInputElement).value, 'contains');
     }
 
     loadUsers() {
@@ -225,7 +250,7 @@ export class TenantUsers implements OnInit {
         }).subscribe({
             next: ({ users, clients }) => {
                 this.users = users.map((u: any) => {
-                    const client = clients.find((c: any) => c.name === u.displayName);
+                    const client = (clients as any[]).find((c: any) => c.name === u.displayName);
                     const scopes: string[] = client?.scopeJson
                         ? (typeof client.scopeJson === 'string' ? JSON.parse(client.scopeJson) : client.scopeJson)
                         : [];
@@ -263,15 +288,14 @@ export class TenantUsers implements OnInit {
                 this.loadUsers();
             },
             error: (err: any) => {
-                const msg = err?.error?.error || 'Failed to create user.';
-                this.messageService.add({ severity: 'error', summary: 'Error', detail: msg, life: 5000 });
+                this.messageService.add({ severity: 'error', summary: 'Error', detail: err?.error?.error || 'Failed to create user.', life: 5000 });
                 this.saving = false;
             }
         });
     }
 
     openEditDialog(user: any) {
-        this.editUser = {
+        this.editUserModel = {
             id: user.id,
             email: user.email,
             displayName: user.displayName || '',
@@ -283,13 +307,13 @@ export class TenantUsers implements OnInit {
 
     saveEdit() {
         this.editSubmitted = true;
-        if (!this.editUser.email || !this.editUser.displayName || this.editUser.scopes.length === 0) return;
+        if (!this.editUserModel.email || !this.editUserModel.displayName || this.editUserModel.scopes.length === 0) return;
 
         this.saving = true;
-        this.fileService.updateTenantUser(this.editUser.id, {
-            email: this.editUser.email,
-            displayName: this.editUser.displayName,
-            scopes: this.editUser.scopes
+        this.fileService.updateTenantUser(this.editUserModel.id, {
+            email: this.editUserModel.email,
+            displayName: this.editUserModel.displayName,
+            scopes: this.editUserModel.scopes
         }).subscribe({
             next: () => {
                 this.messageService.add({ severity: 'success', summary: 'Success', detail: 'User updated.', life: 3000 });
@@ -298,8 +322,7 @@ export class TenantUsers implements OnInit {
                 this.loadUsers();
             },
             error: (err: any) => {
-                const msg = err?.error?.error || 'Failed to update user.';
-                this.messageService.add({ severity: 'error', summary: 'Error', detail: msg, life: 5000 });
+                this.messageService.add({ severity: 'error', summary: 'Error', detail: err?.error?.error || 'Failed to update user.', life: 5000 });
                 this.saving = false;
             }
         });
@@ -322,8 +345,7 @@ export class TenantUsers implements OnInit {
                 this.loadUsers();
             },
             error: (err: any) => {
-                const msg = err?.error?.error || 'Failed to delete user.';
-                this.messageService.add({ severity: 'error', summary: 'Error', detail: msg, life: 5000 });
+                this.messageService.add({ severity: 'error', summary: 'Error', detail: err?.error?.error || 'Failed to delete user.', life: 5000 });
             }
         });
     }

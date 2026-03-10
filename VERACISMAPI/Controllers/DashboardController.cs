@@ -97,13 +97,25 @@ public class DashboardController : ControllerBase
         // Recent reports (last 10)
         var recentReports = await GetRecentReportsAsync(connection, tenantId);
 
+        // Total students
+        var totalStudents = await GetTotalStudentsAsync(connection, tenantId);
+
+        // Files verified (status = Complete)
+        var filesVerified = await GetFilesVerifiedAsync(connection, tenantId, from, to);
+
+        // Storage status (tenant only)
+        object? storageStatus = isAdmin ? null : await GetStorageStatusAsync(connection, tenantId);
+
         return new
         {
             totalDocuments,
+            totalStudents,
+            filesVerified,
             activeTenants,
             threatBreakdown,
             uploadTrends,
-            recentReports
+            recentReports,
+            storageStatus
         };
     }
 
@@ -213,5 +225,53 @@ public class DashboardController : ControllerBase
             });
         }
         return reports;
+    }
+
+    private async Task<int> GetTotalStudentsAsync(SqlConnection connection, int? tenantId)
+    {
+        using var cmd = new SqlCommand(
+            "SELECT COUNT(*) FROM Student WHERE (@TenantId IS NULL OR tenant_id = @TenantId)",
+            connection);
+        cmd.Parameters.AddWithValue("@TenantId", (object?)tenantId ?? DBNull.Value);
+        return (int)(await cmd.ExecuteScalarAsync() ?? 0);
+    }
+
+    private async Task<int> GetFilesVerifiedAsync(SqlConnection connection, int? tenantId, DateTime? from, DateTime? to)
+    {
+        using var cmd = new SqlCommand(
+            @"SELECT COUNT(*) FROM Report
+              WHERE status = 2
+              AND (@TenantId IS NULL OR tenant_id = @TenantId)
+              AND (@From IS NULL OR created_at >= @From)
+              AND (@To IS NULL OR created_at <= @To)",
+            connection);
+        cmd.Parameters.AddWithValue("@TenantId", (object?)tenantId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@From", (object?)from ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@To", (object?)to ?? DBNull.Value);
+        return (int)(await cmd.ExecuteScalarAsync() ?? 0);
+    }
+
+    private async Task<object> GetStorageStatusAsync(SqlConnection connection, int? tenantId)
+    {
+        using var cmd = new SqlCommand(
+            @"SELECT
+                SUM(CASE WHEN cid IS NOT NULL THEN 1 ELSE 0 END) AS pinned,
+                SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) AS pending,
+                SUM(CASE WHEN cid IS NULL AND status != 1 THEN 1 ELSE 0 END) AS failed
+              FROM Report
+              WHERE (@TenantId IS NULL OR tenant_id = @TenantId)",
+            connection);
+        cmd.Parameters.AddWithValue("@TenantId", (object?)tenantId ?? DBNull.Value);
+        using var reader = await cmd.ExecuteReaderAsync();
+        if (await reader.ReadAsync())
+        {
+            return new
+            {
+                pinned = reader.IsDBNull(0) ? 0 : reader.GetInt32(0),
+                pending = reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
+                failed = reader.IsDBNull(2) ? 0 : reader.GetInt32(2)
+            };
+        }
+        return new { pinned = 0, pending = 0, failed = 0 };
     }
 }
