@@ -101,7 +101,6 @@ app.get("/view-encrypted/:cid", requireApiKey, async (req, res) => {
 
     const { publicKey, signedMessage } = await getSignedMessage()
 
-    // 1) Get file encryption key for this CID
     console.log(`[View] Fetching encryption key...`)
     const keyObject = await lighthouse.fetchEncryptionKey(
       cid,

@@ -23,7 +23,7 @@ jobs:
             type: node
 
           - name: VERACISM Frontend
-            path: VERACISM/VERACISM/frontend
+            path: VERACISM/frontend
             type: node
 
           - name: VERACISMAPI
@@ -49,6 +49,13 @@ jobs:
         working-directory: ${{ matrix.path }}
         run: npm install
 
+      - name: Run Snyk test for Node project
+        if: matrix.type == 'node'
+        working-directory: ${{ matrix.path }}
+        run: snyk test --file=package.json
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+
       - name: Setup .NET
         if: matrix.type == 'dotnet'
         uses: actions/setup-dotnet@v4
@@ -60,16 +67,9 @@ jobs:
         working-directory: ${{ matrix.path }}
         run: dotnet restore ${{ matrix.projectFile }}
 
-      - name: Run Snyk test for Node project
-        if: matrix.type == 'node'
-        working-directory: ${{ matrix.path }}
-        run: snyk test --file=package.json
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-
       - name: Run Snyk test for .NET project
         if: matrix.type == 'dotnet'
         working-directory: ${{ matrix.path }}
-        run: snyk test --file=${{ matrix.projectFile }} --package-manager=nuget
+        run: snyk test --file=obj/project.assets.json --package-manager=nuget
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
