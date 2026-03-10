@@ -1,0 +1,73 @@
+name: Claude Fix Snyk Failures
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to inspect and fix
+        required: true
+        default: development
+      failure_summary:
+        description: Short summary of the failure
+        required: true
+        default: Snyk workflow failed
+      failure_logs:
+        description: Paste the failing job logs or error text here
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-fix:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.branch }}
+          fetch-depth: 0
+
+      - name: Setup git identity
+        run: |
+          git config --global user.email "claude[bot]@users.noreply.github.com"
+          git config --global user.name "claude[bot]"
+
+      - name: Create fix branch
+        id: fixbranch
+        run: |
+          BRANCH_NAME="claude-auto-fix-${{ github.run_id }}"
+          git checkout -b "$BRANCH_NAME"
+          echo "branch_name=$BRANCH_NAME" >> $GITHUB_OUTPUT
+
+      - name: Ask Claude to fix the problem
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            The target branch is `${{ github.event.inputs.branch }}`.
+
+            Failure summary:
+            ${{ github.event.inputs.failure_summary }}
+
+            Failure logs:
+            ${{ github.event.inputs.failure_logs }}
+
+            Task:
+            Fix the problem with the smallest safe change.
+            Focus on Snyk workflow errors, path issues, package manager issues, missing flags, or code analysis configuration.
+            Do not disable security scanning.
+            Commit the fix to the current branch.
+            Open a pull request back to `${{ github.event.inputs.branch }}` with a clear summary.
+
+          claude_args: >-
+            --allowedTools
+            Edit,MultiEdit,Write,Read,Glob,Grep,LS,
+            Bash(git:*),Bash(npm:*),Bash(npx:*),Bash(dotnet:*),Bash(gh:*)
+
+      - name: Push fix branch
+        run: |
+          git push --set-upstream origin "${{ steps.fixbranch.outputs.branch_name }}"
