@@ -11,6 +11,7 @@ on:
 
 jobs:
   snyk:
+    name: Scan ${{ matrix.name }}
     runs-on: ubuntu-latest
 
     strategy:
@@ -21,26 +22,23 @@ jobs:
             path: lighthouse-encryption-service
             type: node
 
-          - name: VERACISM
-            path: VERACISM
-            type: dotnet
-            projectFile: VERACISM.csproj
+          - name: VERACISM Frontend
+            path: VERACISM/VERACISM/frontend
+            type: node
 
           - name: VERACISMAPI
             path: VERACISMAPI
             type: dotnet
             projectFile: VERACISMAPI.csproj
 
-    name: Scan ${{ matrix.name }}
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Snyk CLI
+      - name: Setup Snyk CLI
         uses: snyk/actions/setup@master
 
-      - name: Set up Node.js
+      - name: Setup Node.js
         if: matrix.type == 'node'
         uses: actions/setup-node@v4
         with:
@@ -51,7 +49,7 @@ jobs:
         working-directory: ${{ matrix.path }}
         run: npm install
 
-      - name: Set up .NET
+      - name: Setup .NET
         if: matrix.type == 'dotnet'
         uses: actions/setup-dotnet@v4
         with:
@@ -65,13 +63,13 @@ jobs:
       - name: Run Snyk test for Node project
         if: matrix.type == 'node'
         working-directory: ${{ matrix.path }}
-        run: snyk test
+        run: snyk test --file=package.json
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
 
       - name: Run Snyk test for .NET project
         if: matrix.type == 'dotnet'
         working-directory: ${{ matrix.path }}
-        run: snyk test --file=${{ matrix.projectFile }}
+        run: snyk test --file=${{ matrix.projectFile }} --package-manager=nuget
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
