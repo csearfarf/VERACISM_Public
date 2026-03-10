@@ -84,10 +84,13 @@ jobs:
         include:
           - name: lighthouse-encryption-service
             path: lighthouse-encryption-service
+            projectName: lighthouse-encryption-service-code
           - name: VERACISM Frontend
             path: VERACISM/frontend
+            projectName: veracism-frontend-code
           - name: VERACISMAPI
             path: VERACISMAPI
+            projectName: veracismapi-code
 
     steps:
       - name: Checkout repository
@@ -98,6 +101,6 @@ jobs:
 
       - name: Run Snyk Code test
         working-directory: ${{ matrix.path }}
-        run: snyk code test --report
+        run: snyk code test --report --project-name="${{ matrix.projectName }}"
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
