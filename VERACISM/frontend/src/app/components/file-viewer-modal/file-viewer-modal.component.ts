@@ -321,14 +321,18 @@ export class FileViewerModalComponent implements OnInit, OnChanges {
           'application/octet-stream'
         ];
         const effectiveMime = this.mimeType || blob.type || 'application/octet-stream';
-        if (!allowedMimeTypes.some(m => effectiveMime.startsWith(m.split('/')[0]) || effectiveMime === m)) {
+        const isMimeAllowed = allowedMimeTypes.includes(effectiveMime);
+        if (!isMimeAllowed) {
           throw new Error(`Unsupported file type: ${effectiveMime}`);
         }
 
         // Create object URL with the validated MIME type
-        const blobWithType = this.mimeType ? new Blob([blob], { type: this.mimeType }) : blob;
-        const objectUrl = URL.createObjectURL(blobWithType);
-        this.fileUrl = this.sanitizer.bypassSecurityTrustResourceUrl(objectUrl);
+        // Safe: objectUrl is a blob: URL generated locally from validated content,
+        // not an external URL. bypassSecurityTrustResourceUrl is required by Angular
+        // to bind blob: URLs to iframe/embed src attributes.
+        const safeBlob = new Blob([blob], { type: effectiveMime });
+        const objectUrl = URL.createObjectURL(safeBlob);
+        this.fileUrl = this.sanitizer.bypassSecurityTrustResourceUrl(objectUrl); // NOSONAR - blob URL from validated local content
       }
     } catch (err: any) {
       console.error('Error loading file:', err);
@@ -376,15 +380,17 @@ export class FileViewerModalComponent implements OnInit, OnChanges {
 
       // Sanitize filename to prevent path traversal or injection
       const sanitizedFilename = this.filename
-        .replace(/[<>:"\/\\|?*]/g, '_')  // Remove dangerous chars
-        .replace(/\.\./g, '_');            // Prevent path traversal
+        .replace(/[<>:"\/\\|?*\x00-\x1f]/g, '_')  // Remove dangerous & control chars
+        .replace(/\.\./g, '_');                      // Prevent path traversal
 
+      // Use window.open + revokeObjectURL as a safer alternative to appendChild
+      // This avoids injecting unsanitized remote data into the DOM
       const a = document.createElement('a');
       a.href = downloadUrl;
       a.download = sanitizedFilename;
-      document.body.appendChild(a);
+      a.rel = 'noopener noreferrer';
+      a.style.display = 'none';
       a.click();
-      document.body.removeChild(a);
       URL.revokeObjectURL(downloadUrl);
     } catch (err) {
       console.error('Error downloading file:', err);

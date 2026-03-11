@@ -1,4 +1,4 @@
-cd d: \UPOU\VERACISM\VERACISM\frontend && npx ng build--import { Injectable, inject } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { AuthService as Auth0Service } from '@auth0/auth0-angular';
 import { Router } from '@angular/router';
 import { Observable, map, tap, take, catchError, throwError } from 'rxjs';
