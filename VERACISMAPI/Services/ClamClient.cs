@@ -36,6 +36,22 @@ namespace VERACISMAPI.Services
         using var reader = new StreamReader(net, Encoding.ASCII, false, 256, leaveOpen: true);
         var line = await reader.ReadLineAsync() ?? string.Empty;
 
+        // Sanitize raw response — strip server path, show only filename
+        // ClamAV returns: "C:\path\to\file: OK" or "C:\path\to\file: SigName FOUND"
+        var sanitized = line;
+        var lastColon = line.LastIndexOf(':');
+        if (lastColon > 2) // must be after "C:" drive letter
+        {
+          var pathPart = line[..lastColon].Trim();
+          var resultPart = line[lastColon..];
+          var fileNameOnly = Path.GetFileName(pathPart);
+          // Strip GUID prefix (e.g. "5cad108ce9eb4e92a28cb6bf11b1b52b_no-image.jpg" → "no-image.jpg")
+          var underscoreIdx = fileNameOnly.IndexOf('_');
+          if (underscoreIdx == 32) // 32-char hex GUID
+            fileNameOnly = fileNameOnly[(underscoreIdx + 1)..];
+          sanitized = fileNameOnly + resultPart;
+        }
+
         var infected = line.EndsWith("FOUND", StringComparison.OrdinalIgnoreCase);
         string? sig = null;
         if (infected)
@@ -45,7 +61,7 @@ namespace VERACISMAPI.Services
           if (parts.Length >= 3) sig = parts[^2];
         }
 
-        return new ScanResult(infected, sig, line);
+        return new ScanResult(infected, sig, sanitized);
       }
       finally
       {
