@@ -169,12 +169,12 @@ public class DashboardController : ControllerBase
         {
             return new
             {
-                CRITICAL = reader.IsDBNull(0) ? 0 : reader.GetInt32(0),
-                SUSPICIOUS = reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
-                SAFE = reader.IsDBNull(2) ? 0 : reader.GetInt32(2)
+                critical = reader.IsDBNull(0) ? 0 : reader.GetInt32(0),
+                suspicious = reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
+                safe = reader.IsDBNull(2) ? 0 : reader.GetInt32(2)
             };
         }
-        return new { CRITICAL = 0, SUSPICIOUS = 0, SAFE = 0 };
+        return new { critical = 0, suspicious = 0, safe = 0 };
     }
 
     private async Task<List<object>> GetUploadTrendsAsync(SqlConnection connection, int? tenantId)

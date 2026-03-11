@@ -8,5 +8,12 @@
     public string TempDir { get; init; } = @"D:\clamav_tmp";
     public bool UseNewlineTerminator { get; init; } = true;
     public string FormKey { get; init; } = "FILES";
+    public string InstallDir { get; init; } = "";
+    public string FreshclamExePath { get; init; } = "";
+    public string FreshclamConfPath { get; init; } = "";
+    public string ClamdLogPath { get; init; } = "";
+    public string FreshclamLogPath { get; init; } = "";
+    public string DatabaseDir { get; init; } = "";
+    public string SigtoolExePath { get; init; } = "";
   }
 }

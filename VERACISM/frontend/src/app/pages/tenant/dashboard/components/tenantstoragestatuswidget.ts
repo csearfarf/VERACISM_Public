@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, Input, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 @Component({
@@ -34,8 +34,17 @@ import { CommonModule } from '@angular/common';
         </div>
     `
 })
-export class TenantStorageStatusWidget {
-    ipfsPinned: number = 3425;
-    pendingVerification: number = 5;
-    failedStorage: number = 0;
+export class TenantStorageStatusWidget implements OnChanges {
+    @Input() storageStatus: any = null;
+
+    ipfsPinned = 0;
+    pendingVerification = 0;
+    failedStorage = 0;
+
+    ngOnChanges() {
+        if (!this.storageStatus) return;
+        this.ipfsPinned = this.storageStatus.pinned ?? 0;
+        this.pendingVerification = this.storageStatus.pending ?? 0;
+        this.failedStorage = this.storageStatus.failed ?? 0;
+    }
 }

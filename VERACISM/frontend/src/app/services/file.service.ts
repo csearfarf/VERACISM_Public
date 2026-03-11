@@ -454,13 +454,105 @@ export class FileService {
         );
     }
 
+    startClamavDaemon(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.post<any>(`${this.apiUrl}/admin/clamav/start`, {}, { headers });
+            })
+        );
+    }
+
+    getClamavStatus(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.get<any>(`${this.apiUrl}/admin/clamav/status`, { headers });
+            })
+        );
+    }
+
+    testClamavScan(file: File): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                const formData = new FormData();
+                formData.append('sampleFile', file, file.name);
+                return this.http.post<any>(`${this.apiUrl}/admin/clamav/test-scan`, formData, { headers });
+            })
+        );
+    }
+
+    getClamavLogs(logType: string = 'all', lines: number = 100): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.get<any>(`${this.apiUrl}/admin/clamav/logs?logType=${logType}&lines=${lines}`, { headers });
+            })
+        );
+    }
+
     uploadYaraRuleset(file: File): Observable<any> {
         return this.auth.getAccessTokenSilently().pipe(
             switchMap(token => {
                 const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
                 const formData = new FormData();
-                formData.append('file', file, file.name);
-                return this.http.post<any>(`${this.apiUrl}/admin/yara/upload-ruleset`, formData, { headers });
+                formData.append('ruleset', file, file.name);
+                return this.http.post<any>(`${this.apiUrl}/admin/yara/rules`, formData, { headers });
+            })
+        );
+    }
+
+    getYaraRules(): Observable<any[]> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.get<any[]>(`${this.apiUrl}/admin/yara/rules`, { headers });
+            })
+        );
+    }
+
+    toggleYaraRule(filename: string): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.put<any>(`${this.apiUrl}/admin/yara/rules/${encodeURIComponent(filename)}/toggle`, {}, { headers });
+            })
+        );
+    }
+
+    deleteYaraRule(filename: string): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.delete<any>(`${this.apiUrl}/admin/yara/rules/${encodeURIComponent(filename)}`, { headers });
+            })
+        );
+    }
+
+    testYaraSample(formData: FormData): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.post<any>(`${this.apiUrl}/admin/yara/test`, formData, { headers });
+            })
+        );
+    }
+
+    getYaraStatus(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.get<any>(`${this.apiUrl}/admin/yara/status`, { headers });
+            })
+        );
+    }
+
+    enableYaraEngine(): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.post<any>(`${this.apiUrl}/admin/yara/enable`, {}, { headers });
             })
         );
     }

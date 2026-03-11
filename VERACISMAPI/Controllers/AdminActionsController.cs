@@ -15,19 +15,6 @@ public class AdminActionsController : ControllerBase
         _logger = logger;
     }
 
-    /// <summary>Trigger a ClamAV signature update. ClamAV daemon manages updates externally.</summary>
-    [HttpPost("clamav/update-signatures")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public IActionResult UpdateClamavSignatures()
-    {
-        _logger.LogInformation("ClamAV signature update triggered by admin");
-        return Ok(new
-        {
-            message = "Signature update triggered. ClamAV will update on next scheduled refresh.",
-            triggeredAt = DateTime.UtcNow
-        });
-    }
-
     /// <summary>Upload a replacement YARA ruleset (.yar file).</summary>
     [HttpPost("yara/upload-ruleset")]
     [ProducesResponseType(StatusCodes.Status200OK)]

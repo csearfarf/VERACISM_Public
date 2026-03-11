@@ -26,7 +26,7 @@ import { SettingsCardWidget } from './components/settingscardwidget';
                 title="ClamAV"
                 description="Manage antivirus scanning engine"
                 buttonLabel="Configure"
-                iconClass="pi pi-virus-slash text-green-600 dark:text-green-300"
+                iconClass="pi pi-server text-green-600 dark:text-green-300"
                 bgClass="bg-green-100 dark:bg-green-900"
                 routerLink="/admin/settings/clamav" />
 

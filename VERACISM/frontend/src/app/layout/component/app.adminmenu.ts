@@ -54,7 +54,7 @@ export class AppAdminMenu implements OnInit {
                             },
                             {
                                 label: 'ClamAV',
-                                icon: 'pi pi-fw pi-virus-slash',
+                                icon: 'pi pi-fw pi-server',
                                 routerLink: ['/admin/settings/clamav']
                             },
                             {

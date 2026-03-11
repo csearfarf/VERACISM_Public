@@ -33,7 +33,7 @@ import { FileService } from '../../../services/file.service';
             </div>
 
             <div class="col-span-12 md:col-span-6">
-                <app-tenant-storage-status-widget />
+                <app-tenant-storage-status-widget [storageStatus]="storageStatus" />
             </div>
             <div class="col-span-12 md:col-span-6">
                 <app-tenant-api-usage-widget [recentReports]="recentReports" />
@@ -48,6 +48,7 @@ export class TenantDashboard implements OnInit {
     uploadTrends: any[] = [];
     threatBreakdown: any = null;
     recentReports: any[] = [];
+    storageStatus: any = null;
 
     ngOnInit() {
         this.fileService.getTenantDashboardStats().subscribe({
@@ -56,6 +57,7 @@ export class TenantDashboard implements OnInit {
                 this.uploadTrends = data.uploadTrends ?? [];
                 this.threatBreakdown = data.threatBreakdown ?? null;
                 this.recentReports = data.recentReports ?? [];
+                this.storageStatus = data.storageStatus ?? null;
             },
             error: () => {
                 this.stats = null;

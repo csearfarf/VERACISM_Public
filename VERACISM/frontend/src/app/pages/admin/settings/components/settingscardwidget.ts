@@ -10,11 +10,11 @@ import { ButtonModule } from 'primeng/button';
     template: `
         <div class="col-span-12 md:col-span-6 lg:col-span-4">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-5 border-round h-full">
-                <div class="flex flex-col align-items-center text-center">
-                    <div [ngClass]="bgClass" class="p-4 border-round mb-3" style="width: 4rem; height: 4rem;">
-                        <i [ngClass]="iconClass" class="text-4xl"></i>
+                <div class="flex flex-col items-center text-center">
+                    <div [ngClass]="bgClass" class="rounded-full mb-4 flex items-center justify-center" style="width: 5rem; height: 5rem;">
+                        <i [ngClass]="iconClass" style="font-size: 2rem;"></i>
                     </div>
-                    <h3 class="text-xl font-bold mb-2 text-900 dark:text-surface-0">{{ title }}</h3>
+                    <div class="text-xl font-bold mb-2 text-900 dark:text-surface-0">{{ title }}</div>
                     <p class="text-600 mb-4">{{ description }}</p>
                     <button 
                         pButton 

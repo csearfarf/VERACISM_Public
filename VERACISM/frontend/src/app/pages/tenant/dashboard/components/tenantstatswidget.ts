@@ -72,24 +72,23 @@ import { CommonModule } from '@angular/common';
 export class TenantStatsWidget implements OnChanges {
     @Input() stats: any = null;
 
-    filesUploaded = 3500;
-    filesVerified = 3430;
-    flaggedItems = 70;
+    filesUploaded = 0;
+    filesVerified = 0;
+    flaggedItems = 0;
     studentCount = 0;
-    passRate = 98;
-    flagRate = 2;
+    passRate = 0;
+    flagRate = 0;
 
     ngOnChanges() {
         if (!this.stats) return;
         const tb = this.stats.threatBreakdown || {};
-        this.filesUploaded = this.stats.totalDocuments ?? this.filesUploaded;
-        this.studentCount = this.stats.totalStudents ?? this.studentCount;
-        const flagged = (tb.CRITICAL ?? 0) + (tb.SUSPICIOUS ?? 0);
-        const safe = tb.SAFE ?? 0;
-        const total = safe + flagged || 1;
-        this.filesVerified = safe;
+        const total = this.stats.totalDocuments ?? 0;
+        const flagged = (tb.critical ?? tb.CRITICAL ?? 0) + (tb.suspicious ?? tb.SUSPICIOUS ?? 0);
+        this.filesUploaded = total;
+        this.filesVerified = this.stats.filesVerified ?? 0;
         this.flaggedItems = flagged;
-        this.passRate = Math.round((safe / total) * 100);
-        this.flagRate = Math.round((flagged / total) * 100);
+        this.studentCount = this.stats.totalStudents ?? 0;
+        this.passRate = total > 0 ? Math.round((this.filesVerified / total) * 100) : 0;
+        this.flagRate = total > 0 ? Math.round((flagged / total) * 100) : 0;
     }
 }

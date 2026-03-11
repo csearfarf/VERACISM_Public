@@ -49,7 +49,7 @@ export class TenantScanOutcomesWidget implements OnInit, OnChanges {
         if (this.threatBreakdown) {
             const tb = this.threatBreakdown;
             labels = ['Safe', 'Suspicious', 'Critical'];
-            data = [tb.SAFE ?? 0, tb.SUSPICIOUS ?? 0, tb.CRITICAL ?? 0];
+            data = [tb.safe ?? tb.SAFE ?? 0, tb.suspicious ?? tb.SUSPICIOUS ?? 0, tb.critical ?? tb.CRITICAL ?? 0];
         } else {
             labels = ['Safe', 'Suspicious', 'Critical'];
             data = [0, 0, 0];
