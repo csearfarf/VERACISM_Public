@@ -1,4 +1,4 @@
-import { Injectable, inject } from '@angular/core';
+cd d: \UPOU\VERACISM\VERACISM\frontend && npx ng build--import { Injectable, inject } from '@angular/core';
 import { AuthService as Auth0Service } from '@auth0/auth0-angular';
 import { Router } from '@angular/router';
 import { Observable, map, tap, take, catchError, throwError } from 'rxjs';
@@ -127,17 +127,17 @@ export class Auth0AuthService {
             const name = eqPos > -1 ? cookie.substring(0, eqPos).trim() : cookie.trim();
 
             // Clear cookie for current domain
-            document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
+            document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;Secure;SameSite=Strict`;
 
             // Clear cookie for parent domain (if applicable)
             const domain = window.location.hostname;
-            document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=${domain}`;
+            document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=${domain};Secure;SameSite=Strict`;
 
             // Clear cookie for root domain
             const domainParts = domain.split('.');
             if (domainParts.length > 2) {
                 const rootDomain = domainParts.slice(-2).join('.');
-                document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.${rootDomain}`;
+                document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/;domain=.${rootDomain};Secure;SameSite=Strict`;
             }
         }
     }
