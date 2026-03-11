@@ -1,5 +1,5 @@
 {
-  "apiUrl": "https://YOUR_PUBLIC_API_URL/api",
+  "apiUrl": "https://sb-api.ismanila.org/Veracism/api",
   "production": true,
   "auth0": {
     "domain": "dev-df03w7lkrgppd8h0.us.auth0.com",

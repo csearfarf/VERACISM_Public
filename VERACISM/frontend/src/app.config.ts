@@ -40,18 +40,11 @@ export const appConfig: ApplicationConfig = {
             },
             httpInterceptor: {
                 allowedList: [
+                    'https://sb-api.ismanila.org/*',       // Production API server
                     'https://api.ismanila.org/veracism/*',
-                    'https://api.another-service.com/*',
                     'https://localhost:7023/*',
-                    'https://localhost:3000/*',
-                    'https://localhost:5001/api/*',
-                    'https://localhost:4200/*',
-                    'http://localhost:7023/*',              // Fallback HTTP for Docker
-                    'http://localhost:5000/api/*',
-                    'http://localhost:4200/*',              // Allow same-origin
-                    // Add your public API URL pattern here when you get it:
-                    // e.g. 'https://abcd1234.ngrok-free.app/*'
-                    // e.g. 'https://your-cloudflared-tunnel.trycloudflare.com/*'
+                    'http://localhost:7023/*',
+                    'http://localhost:4200/*',
                 ]
             },
             cacheLocation: 'localstorage',
