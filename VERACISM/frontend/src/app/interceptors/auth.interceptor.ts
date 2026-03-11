@@ -33,6 +33,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     const isLocalDevelopment = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 
     const isApiRequest =
+        req.url.includes('sb-api.ismanila.org') ||        // Production API server
         req.url.includes('api.ismanila.org/veracism') ||  // Production API
         req.url.includes('api.veracism.com') ||           // Alternative production API
         req.url.includes('localhost:5000') ||             // Local HTTP

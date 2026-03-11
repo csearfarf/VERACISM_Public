@@ -13,7 +13,7 @@ import { ConfigService } from './config.service';
 export class ApiConfig {
     private configService = inject(ConfigService);
 
-    private static readonly FALLBACK_API = 'https://localhost:7023';
+    private static readonly FALLBACK_API = 'https://sb-api.ismanila.org/Veracism';
 
     /**
      * Get the base API URL from runtime configuration

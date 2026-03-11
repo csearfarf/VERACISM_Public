@@ -35,8 +35,8 @@ export class ConfigService {
             console.error('❌ Failed to load configuration:', error);
             // Fallback to default configuration
             this.config = {
-                apiUrl: 'https://localhost:7023/api',
-                production: false,
+                apiUrl: 'https://sb-api.ismanila.org/Veracism/api',
+                production: true,
                 auth0: {
                     domain: 'dev-df03w7lkrgppd8h0.us.auth0.com',
                     clientId: 'Dzqo8DnIxgepKk1JzAZOhcWJ7RdOxsax',
