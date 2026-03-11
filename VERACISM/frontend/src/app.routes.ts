@@ -90,7 +90,13 @@ export const appRoutes: Routes = [
         loadChildren: () => import('./app/pages/auth/auth.routes')
     },
 
-    // Public document verification (no auth required)
+    // Public document verification portal — CID entry
+    {
+        path: 'verify',
+        loadComponent: () => import('./app/pages/verify/verify-entry').then(m => m.VerifyEntryPage)
+    },
+
+    // Public document verification — CID-specific page
     {
         path: 'verify/:cid',
         loadComponent: () => import('./app/pages/verify/verify').then(m => m.VerifyPage)

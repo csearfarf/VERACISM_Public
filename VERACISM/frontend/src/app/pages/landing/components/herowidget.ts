@@ -20,8 +20,9 @@ import { RippleModule } from 'primeng/ripple';
                 <p class="font-normal text-2xl leading-normal md:mt-4 text-gray-700 dark:text-gray-700">
                     Scan, store, and verify file authenticity with enterprise-grade security and immutable IPFS storage.
                 </p>
-                <div class="flex gap-4 mt-8">
+                <div class="flex gap-4 mt-8 flex-wrap">
                     <button pButton pRipple [rounded]="true" type="button" label="Login" routerLink="/login" class="text-xl! px-4!"></button>
+                    <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="Verify Document" icon="pi pi-shield" routerLink="/verify" class="text-xl! px-4!"></button>
                     <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="API Documentation" routerLink="/docs" class="text-xl! px-4!"></button>
                 </div>
             </div>

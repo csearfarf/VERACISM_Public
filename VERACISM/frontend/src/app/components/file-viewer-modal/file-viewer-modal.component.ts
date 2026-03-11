@@ -357,7 +357,8 @@ export class FileViewerModalComponent implements OnInit, OnChanges, AfterViewChe
 
   async generateQRCode() {
     try {
-      this.qrCodeDataUrl = await QRCode.toDataURL(this.cid, {
+      const verifyUrl = `${window.location.origin}/verify/${this.cid}`;
+      this.qrCodeDataUrl = await QRCode.toDataURL(verifyUrl, {
         width: 200,
         margin: 1,
         color: {

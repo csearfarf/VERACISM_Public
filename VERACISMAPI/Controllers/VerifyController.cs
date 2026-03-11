@@ -19,6 +19,7 @@ public class VerifyController : ControllerBase
     private readonly IVerificationLogRepository _verificationLogRepo;
     private readonly IFilfoxService _filfoxService;
     private readonly IReportRepository _reportRepo;
+    private readonly IUserRepository _userRepo;
 
     public VerifyController(
         IHttpClientFactory httpClientFactory,
@@ -26,7 +27,8 @@ public class VerifyController : ControllerBase
         LighthouseConfig lighthouseConfig,
         IVerificationLogRepository verificationLogRepo,
         IFilfoxService filfoxService,
-        IReportRepository reportRepo)
+        IReportRepository reportRepo,
+        IUserRepository userRepo)
     {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
@@ -34,6 +36,7 @@ public class VerifyController : ControllerBase
         _verificationLogRepo = verificationLogRepo;
         _filfoxService = filfoxService;
         _reportRepo = reportRepo;
+        _userRepo = userRepo;
     }
 
     /// <summary>View an encrypted file from Lighthouse by CID</summary>
@@ -142,6 +145,199 @@ public class VerifyController : ControllerBase
             _logger.LogError(ex, "Error downloading encrypted file: CID={Cid}", cid);
             return StatusCode(500, new { error = "Failed to download encrypted file", details = ex.Message });
         }
+    }
+
+    /// <summary>Get public document metadata for a CID — no auth required</summary>
+    [HttpGet("info/{cid}")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPublicInfo([FromRoute] string cid)
+    {
+        if (string.IsNullOrWhiteSpace(cid))
+            return BadRequest(new { error = "CID is required" });
+
+        var report = await _reportRepo.GetByCidAsync(cid);
+        if (report == null)
+            return NotFound(new { found = false, error = "No report found for this CID" });
+
+        return Ok(new
+        {
+            found       = true,
+            filename    = report.Filename,
+            mimeType    = report.MimeType,
+            sha256      = Convert.ToHexString(report.Sha256),
+            fileSize    = report.ByteSize,
+            uploadedAt  = report.CreatedAt,
+            status      = report.Status
+        });
+    }
+
+    /// <summary>
+    /// Lightweight access check — no Lighthouse call.
+    /// Returns { canVerify: true/false } for the calling user against a given CID.
+    /// Admins can always verify; tenants/integrators only if the report belongs to their tenant.
+    /// </summary>
+    [HttpGet("access/{cid}")]
+    [Authorize(Policy = "AdminOrTenant")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetVerifyAccess([FromRoute] string cid)
+    {
+        if (string.IsNullOrWhiteSpace(cid))
+            return BadRequest(new { error = "CID is required" });
+
+        var isAdmin = User.HasClaim(c =>
+            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
+            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+
+        if (isAdmin)
+            return Ok(new { canVerify = true });
+
+        var report = await _reportRepo.GetByCidAsync(cid);
+        if (report == null)
+            return Ok(new { canVerify = false, reason = "Report not found" });
+
+        var auth0UserId = User.FindFirst("sub")?.Value
+            ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(auth0UserId))
+            return Unauthorized(new { error = "Invalid token" });
+
+        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+        var canVerify  = callerUser?.TenantId == report.TenantId;
+
+        return Ok(new { canVerify });
+    }
+
+    /// <summary>
+    /// Authenticated live verification — fetches from Lighthouse, computes SHA-256, checks Filfox.
+    /// Admins can verify any CID. Tenants can only verify CIDs that belong to their own reports.
+    /// </summary>
+    [HttpGet("check/{cid}")]
+    [Authorize(Policy = "AdminOrTenant")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> CheckVerification([FromRoute] string cid, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(cid))
+            return BadRequest(new { error = "CID is required" });
+
+        // 1 ── look up stored report
+        var report = await _reportRepo.GetByCidAsync(cid);
+        var storedSha256Hex = report != null ? Convert.ToHexString(report.Sha256) : null;
+
+        // ── Tenant isolation: non-admins may only verify their own reports ──
+        var isAdmin = User.HasClaim(c =>
+            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
+            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+
+        if (!isAdmin && report != null)
+        {
+            var auth0UserId = User.FindFirst("sub")?.Value
+                ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrEmpty(auth0UserId))
+                return Unauthorized(new { error = "Invalid token" });
+
+            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+            if (callerUser == null || callerUser.TenantId != report.TenantId)
+                return Forbid();
+        }
+
+        // 2 ── fetch file from Lighthouse (best-effort)
+        string? computedSha256Hex = null;
+        bool?   sha256Match       = null;
+        bool    inLighthouse      = false;
+        string? lighthouseError   = null;
+
+        try
+        {
+            var url        = $"{_lighthouseConfig.ServiceUrl}/view-encrypted/{cid}";
+            var httpClient = _httpClientFactory.CreateClient();
+            httpClient.Timeout = TimeSpan.FromMinutes(3);
+            if (!string.IsNullOrEmpty(_lighthouseConfig.InternalApiKey))
+                httpClient.DefaultRequestHeaders.Add("x-api-key", _lighthouseConfig.InternalApiKey);
+
+            var response = await httpClient.GetAsync(url, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                inLighthouse = true;
+                var fileBytes    = await response.Content.ReadAsByteArrayAsync(ct);
+                byte[] hashBytes;
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    hashBytes = sha.ComputeHash(fileBytes);
+                computedSha256Hex = Convert.ToHexString(hashBytes);
+
+                if (storedSha256Hex != null)
+                    sha256Match = string.Equals(computedSha256Hex, storedSha256Hex, StringComparison.OrdinalIgnoreCase);
+
+                // Write VerificationLog if we have a report
+                if (report != null)
+                {
+                    string? filfoxRefForLog = null;
+                    try { filfoxRefForLog = await _filfoxService.GetFilfoxUrlAsync(cid, ct); } catch { /* best-effort */ }
+
+                    var verifiedBy = User.FindFirst("sub")?.Value
+                        ?? User.FindFirst("https://veracism.com/email")?.Value
+                        ?? "authenticated";
+
+                    await _verificationLogRepo.CreateAsync(new CreateVerificationLogRequest
+                    {
+                        ReportId      = report.ReportId,
+                        CidChecked    = cid,
+                        Sha256Checked = hashBytes,
+                        IsMatch       = sha256Match ?? false,
+                        FilfoxRef     = filfoxRefForLog,
+                        VerifiedBy    = verifiedBy
+                    });
+                }
+            }
+            else
+            {
+                lighthouseError = $"Lighthouse returned {(int)response.StatusCode}";
+            }
+        }
+        catch (Exception ex)
+        {
+            lighthouseError = ex.Message;
+            _logger.LogWarning(ex, "Lighthouse fetch failed during public check for CID={Cid}", cid);
+        }
+
+        // 3 ── check Filfox
+        string? filfoxRef    = null;
+        bool    filfoxIndexed = false;
+        try
+        {
+            filfoxRef     = await _filfoxService.GetFilfoxUrlAsync(cid, ct);
+            filfoxIndexed = filfoxRef != null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Filfox check failed for CID={Cid}", cid);
+        }
+
+        // 4 ── compose result
+        return Ok(new
+        {
+            cid,
+            found         = report != null,
+            inLighthouse,
+            filfoxIndexed,
+            filfoxRef,
+            sha256Match,
+            computedSha256 = computedSha256Hex,
+            storedSha256   = storedSha256Hex,
+            lighthouseError,
+            reportInfo     = report == null ? null : new
+            {
+                filename   = report.Filename,
+                mimeType   = report.MimeType,
+                fileSize   = report.ByteSize,
+                uploadedAt = report.CreatedAt,
+                status     = report.Status
+            }
+        });
     }
 
     /// <summary>Get verification log for a CID — public, no auth required</summary>

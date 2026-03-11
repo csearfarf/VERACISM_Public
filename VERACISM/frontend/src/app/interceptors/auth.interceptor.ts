@@ -18,7 +18,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         '/api/users/check-exists',
         '/api/users/link-auth0',
         '/api/auth/register',
-        '/api/public'
+        '/api/public',
+        // Verify endpoints that are [AllowAnonymous] on the backend
+        '/api/Verify/log/',
+        '/api/verify/log/',
+        '/api/Verify/info/',
+        '/api/verify/info/',
     ];
 
     // Check if this is a public endpoint

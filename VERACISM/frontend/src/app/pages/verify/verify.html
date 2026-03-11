@@ -18,7 +18,7 @@
         <p-toast />
 
         <!-- Loading skeleton -->
-        @if (loading()) {
+        @if (loading() && reportInfoLoading()) {
             <p-skeleton height="6rem" styleClass="mb-6" />
             <div class="grid grid-cols-12 gap-6">
                 <div class="col-span-12 lg:col-span-8"><p-skeleton height="20rem" /></div>
@@ -26,13 +26,13 @@
             </div>
         }
 
-        <!-- Error state -->
+        <!-- Error state (only for missing CID) -->
         @if (errorMessage()) {
             <div class="flex flex-col items-center justify-center py-20">
-                <i class="pi pi-exclamation-circle text-6xl text-red-400 mb-4"></i>
+                <i class="pi pi-exclamation-circle text-red-400 mb-4" style="font-size: 4rem;"></i>
                 <h2 class="text-2xl font-bold mb-2">Verification Error</h2>
                 <p class="text-surface-600 mb-6 text-center max-w-md">{{ errorMessage() }}</p>
-                <p-button label="Retry" icon="pi pi-refresh" (onClick)="loadVerificationLog()" [rounded]="true" />
+                <p-button label="Go to Verify Portal" icon="pi pi-arrow-left" routerLink="/verify" [rounded]="true" />
             </div>
         }
 
@@ -42,12 +42,21 @@
             <!-- Status banner -->
             <div class="rounded-xl p-6 mb-6" [ngClass]="statusBannerClass()">
                 <div class="flex items-start gap-4">
-                    <i class="text-5xl mt-1" [ngClass]="statusIconClass()"></i>
+                    <i class="mt-1" style="font-size: 3.5rem;" [ngClass]="statusIconClass()"></i>
                     <div class="flex-1">
                         <h1 class="text-2xl md:text-3xl font-bold mb-1" [ngClass]="statusTextClass()">
                             {{ statusTitle() }}
                         </h1>
-                        <p class="text-sm opacity-80" [ngClass]="statusTextClass()">{{ statusSubtitle() }}</p>
+                        <p class="text-sm opacity-80 mb-2" [ngClass]="statusTextClass()">{{ statusSubtitle() }}</p>
+
+                        <!-- Filfox miner message -->
+                        @if (filfoxMessage()) {
+                            <div class="flex items-center gap-2 mt-2">
+                                <i class="pi pi-info-circle text-sm" [ngClass]="statusTextClass()"></i>
+                                <span class="text-xs italic" [ngClass]="statusTextClass()">{{ filfoxMessage() }}</span>
+                            </div>
+                        }
+
                         <div class="mt-3 flex items-center gap-2 flex-wrap">
                             <span class="text-xs font-mono opacity-70" [ngClass]="statusTextClass()">
                                 CID: {{ truncatedCid() }}
@@ -56,6 +65,20 @@
                                 (onClick)="copyCid()" pTooltip="Copy full CID" />
                         </div>
                     </div>
+
+                    <!-- Verify Now — only rendered when user has access -->
+                    @if (canVerify() === true) {
+                        <div class="flex-shrink-0">
+                            <p-button
+                                label="Verify Now"
+                                icon="pi pi-refresh"
+                                [loading]="isChecking()"
+                                [rounded]="true"
+                                severity="secondary"
+                                (onClick)="handleVerifyNow()"
+                                pTooltip="Re-fetch from IPFS and recompute SHA-256" />
+                        </div>
+                    }
                 </div>
             </div>
 
@@ -73,6 +96,40 @@
                         </ng-template>
 
                         <div class="flex flex-col gap-5">
+
+                            <!-- Document metadata row -->
+                            @if (reportInfoLoading()) {
+                                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                    <p-skeleton height="2.5rem" *ngFor="let i of [1,2,3,4]" />
+                                </div>
+                            } @else if (reportInfo()) {
+                                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 p-3 bg-surface-50 rounded-lg border border-surface-200">
+                                    <div class="flex flex-col gap-1">
+                                        <span class="text-xs font-semibold uppercase tracking-wide text-surface-500">Filename</span>
+                                        <span class="text-sm font-medium text-surface-800 break-all">{{ reportInfo().filename }}</span>
+                                    </div>
+                                    <div class="flex flex-col gap-1">
+                                        <span class="text-xs font-semibold uppercase tracking-wide text-surface-500">File Size</span>
+                                        <span class="text-sm font-medium text-surface-800">{{ formatBytes(reportInfo().fileSize) }}</span>
+                                    </div>
+                                    <div class="flex flex-col gap-1">
+                                        <span class="text-xs font-semibold uppercase tracking-wide text-surface-500">Uploaded</span>
+                                        <span class="text-sm font-medium text-surface-800">{{ reportInfo().uploadedAt | date:'mediumDate' }}</span>
+                                    </div>
+                                    <div class="flex flex-col gap-1">
+                                        <span class="text-xs font-semibold uppercase tracking-wide text-surface-500">Status</span>
+                                        <span class="text-sm font-medium text-surface-800">
+                                            {{ reportInfo().status === 2 ? 'Complete' : reportInfo().status === 1 ? 'Processing' : 'Unknown' }}
+                                        </span>
+                                    </div>
+                                </div>
+                            } @else {
+                                <div class="flex items-center gap-2 p-3 bg-orange-50 border border-orange-200 rounded-lg">
+                                    <i class="pi pi-exclamation-triangle text-orange-500"></i>
+                                    <span class="text-sm text-orange-700">This CID is not registered in VERACISM. It may still exist in IPFS.</span>
+                                </div>
+                            }
+
                             <!-- CID -->
                             <div>
                                 <label class="text-xs font-semibold uppercase tracking-wide text-surface-500 mb-2 block">
@@ -92,9 +149,19 @@
                                 <label class="text-xs font-semibold uppercase tracking-wide text-surface-500 mb-2 block">
                                     SHA-256 Hash
                                 </label>
-                                <code class="text-sm font-mono break-all bg-surface-50 px-3 py-2 rounded-lg block border border-surface-200">
-                                    {{ latestLog()?.sha256Checked || 'No verification record' }}
-                                </code>
+                                @if (sha256Display()) {
+                                    <code class="text-sm font-mono break-all bg-surface-50 px-3 py-2 rounded-lg block border border-surface-200">
+                                        {{ sha256Display() }}
+                                    </code>
+                                    @if (checkResult()?.computedSha256 && checkResult()?.storedSha256 &&
+                                         checkResult().computedSha256 !== checkResult().storedSha256) {
+                                        <div class="mt-2 text-xs text-red-600 font-mono break-all">
+                                            <span class="font-semibold">Computed: </span>{{ checkResult().computedSha256 }}
+                                        </div>
+                                    }
+                                } @else {
+                                    <span class="text-surface-400 text-sm">No verification record</span>
+                                }
                             </div>
 
                             <!-- Integrity + Blockchain row -->
@@ -103,12 +170,12 @@
                                     <label class="text-xs font-semibold uppercase tracking-wide text-surface-500 mb-2 block">
                                         Integrity
                                     </label>
-                                    @if (latestLog()) {
-                                        @if (latestLog()!.isMatch) {
-                                            <p-tag severity="success" value="MATCH" icon="pi pi-check-circle" />
-                                        } @else {
-                                            <p-tag severity="danger" value="MISMATCH" icon="pi pi-times-circle" />
-                                        }
+                                    @if (overallStatus() === 'verified') {
+                                        <p-tag severity="success" value="MATCH" icon="pi pi-check-circle" />
+                                    } @else if (overallStatus() === 'mismatch') {
+                                        <p-tag severity="danger" value="MISMATCH" icon="pi pi-times-circle" />
+                                    } @else if (overallStatus() === 'unavailable') {
+                                        <p-tag severity="warn" value="UNAVAILABLE" icon="pi pi-exclamation-circle" />
                                     } @else {
                                         <p-tag severity="warn" value="NOT VERIFIED" icon="pi pi-question-circle" />
                                     }
@@ -118,12 +185,14 @@
                                     <label class="text-xs font-semibold uppercase tracking-wide text-surface-500 mb-2 block">
                                         Blockchain Reference
                                     </label>
-                                    @if (latestLog()?.filfoxRef) {
-                                        <a [href]="latestLog()!.filfoxRef!" target="_blank" rel="noopener noreferrer"
-                                            class="text-primary hover:underline inline-flex items-center gap-1 text-sm">
+                                    @if (filfoxUrl()) {
+                                        <a [href]="filfoxUrl()!" target="_blank" rel="noopener noreferrer"
+                                            class="text-primary hover:underline inline-flex items-center gap-1 text-sm font-medium">
                                             <i class="pi pi-external-link text-xs"></i>
-                                            View on Filfox
+                                            Open in Filfox
                                         </a>
+                                    } @else if (filfoxMessage()) {
+                                        <span class="text-surface-400 text-xs italic">{{ filfoxMessage() }}</span>
                                     } @else {
                                         <span class="text-surface-400 text-sm">Not indexed</span>
                                     }
@@ -174,6 +243,20 @@
                             <p class="text-sm text-surface-500 text-center">Scan to verify this document</p>
                             <p class="text-xs text-surface-400 text-center mt-1 break-all px-2">{{ cid() }}</p>
                         </div>
+
+                        <!-- Verify Now CTA — only rendered when user has access -->
+                        @if (canVerify() === true) {
+                            <div class="px-4 pb-4">
+                                <p-button
+                                    label="Verify Now"
+                                    icon="pi pi-shield"
+                                    [loading]="isChecking()"
+                                    styleClass="w-full"
+                                    class="w-full"
+                                    (onClick)="handleVerifyNow()"
+                                    pTooltip="Fetch from IPFS, compute SHA-256, check Filfox" />
+                            </div>
+                        }
                     </p-card>
                 </div>
             </div>
@@ -184,6 +267,11 @@
                     [loading]="viewLoading()" [rounded]="true" />
                 <p-button label="Download" icon="pi pi-download" (onClick)="handleDownload()"
                     [loading]="downloadLoading()" [rounded]="true" severity="secondary" [outlined]="true" />
+                @if (filfoxUrl()) {
+                    <a [href]="filfoxUrl()!" target="_blank" rel="noopener noreferrer">
+                        <p-button label="Open in Filfox" icon="pi pi-external-link" [rounded]="true" severity="info" [outlined]="true" />
+                    </a>
+                }
             </div>
 
             <!-- Document preview -->
@@ -256,10 +344,10 @@
                                     @if (log.filfoxRef) {
                                         <a [href]="log.filfoxRef" target="_blank" rel="noopener noreferrer"
                                             class="text-primary hover:underline inline-flex items-center gap-1 text-sm">
-                                            <i class="pi pi-external-link text-xs"></i> Filfox
+                                            <i class="pi pi-external-link text-xs"></i> Open in Filfox
                                         </a>
                                     } @else {
-                                        <span class="text-surface-400">—</span>
+                                        <span class="text-surface-400 text-xs italic">Deal storage CID push to miners in progress.</span>
                                     }
                                 </td>
                             </tr>
@@ -278,9 +366,17 @@
                         <i class="pi pi-info-circle text-4xl text-surface-400 mb-3"></i>
                         <h3 class="text-lg font-semibold mb-2">No Verification Records</h3>
                         <p class="text-surface-500 text-center max-w-md text-sm">
-                            No verification log entries exist for this CID yet. The document may still exist in
-                            decentralized storage but has not been verified through VERACISM.
+                            No verification log entries exist for this CID yet. Click <strong>Verify Now</strong> to perform a live check.
                         </p>
+                        @if (canVerify() === true) {
+                            <p-button
+                                label="Verify Now"
+                                icon="pi pi-shield"
+                                [loading]="isChecking()"
+                                (onClick)="handleVerifyNow()"
+                                [rounded]="true"
+                                styleClass="mt-4" />
+                        }
                     </div>
                 </p-card>
             }

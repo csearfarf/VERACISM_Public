@@ -206,6 +206,44 @@ export class FileService {
     }
 
     /**
+     * Get public document metadata for a CID — filename, sha256, size, uploadedAt
+     * No auth required.
+     */
+    getPublicReportInfo(cid: string): Observable<any> {
+        return this.http.get<any>(`${this.apiUrl}/Verify/info/${cid}`);
+    }
+
+    /**
+     * Lightweight access check — does the calling user have permission to verify this CID?
+     * Requires auth. Admin: always true. Tenant/integrator: true only if they own the report.
+     */
+    getVerifyAccess(cid: string): Observable<{ canVerify: boolean }> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.get<{ canVerify: boolean }>(
+                    `${this.apiUrl}/Verify/access/${cid}`, { headers }
+                );
+            })
+        );
+    }
+
+    /**
+     * Run a live verification: fetch from Lighthouse, compute SHA-256, check Filfox.
+     * Requires auth (AdminOrTenant). Tenant is restricted to their own reports.
+     */
+    checkVerification(cid: string): Observable<any> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}` });
+                return this.http.get<any>(
+                    `${this.apiUrl}/Verify/check/${cid}`, { headers }
+                );
+            })
+        );
+    }
+
+    /**
      * View encrypted file — returns full HttpResponse so caller can read custom headers
      */
     viewDocument(cid: string, filename?: string): Observable<HttpResponse<Blob>> {
