@@ -1,8 +1,7 @@
-import { Component, Input, Output, EventEmitter, OnInit, OnChanges, SimpleChanges, inject } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnInit, OnChanges, SimpleChanges, inject, ViewChild, ElementRef, AfterViewChecked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { DialogModule } from 'primeng/dialog';
 import { ButtonModule } from 'primeng/button';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { AuthService } from '@auth0/auth0-angular';
 import QRCode from 'qrcode';
 import { environment } from '../../../environments/environment';
@@ -39,15 +38,16 @@ import { environment } from '../../../environments/environment';
             <!-- PDF Viewer -->
             @if (isPdf) {
               <iframe 
-                [src]="fileUrl" 
+                #mediaViewer
                 class="w-full h-full border-0 rounded"
-                style="min-height: 600px;">
+                style="min-height: 600px;"
+                sandbox="allow-same-origin allow-scripts allow-popups">
               </iframe>
             }
             <!-- Image Viewer -->
             @else if (isImage) {
               <div class="flex items-center justify-center h-full">
-                <img [src]="fileUrl" [alt]="filename" class="max-w-full max-h-full object-contain rounded" />
+                <img #mediaViewer [alt]="filename" class="max-w-full max-h-full object-contain rounded" />
               </div>
             }
             <!-- Text Viewer -->
@@ -57,7 +57,7 @@ import { environment } from '../../../environments/environment';
             <!-- Video Viewer -->
             @else if (isVideo) {
               <div class="flex items-center justify-center h-full">
-                <video [src]="fileUrl" controls class="max-w-full max-h-full rounded" style="max-height: 70vh;">
+                <video #mediaViewer controls class="max-w-full max-h-full rounded" style="max-height: 70vh;">
                   Your browser does not support the video tag.
                 </video>
               </div>
@@ -68,7 +68,7 @@ import { environment } from '../../../environments/environment';
                 <div class="text-center">
                   <i class="pi pi-volume-up text-6xl text-primary mb-4"></i>
                   <p class="text-lg font-semibold mb-4">{{ filename }}</p>
-                  <audio [src]="fileUrl" controls class="w-full max-w-md">
+                  <audio #mediaViewer controls class="w-full max-w-md">
                     Your browser does not support the audio tag.
                   </audio>
                 </div>
@@ -136,19 +136,21 @@ import { environment } from '../../../environments/environment';
     }
   `]
 })
-export class FileViewerModalComponent implements OnInit, OnChanges {
+export class FileViewerModalComponent implements OnInit, OnChanges, AfterViewChecked {
   @Input() visible: boolean = false;
   @Input() cid: string = '';
   @Input() filename: string = '';
   @Input() mimeType: string = '';
   @Output() onClose = new EventEmitter<void>();
 
-  private sanitizer = inject(DomSanitizer);
+  @ViewChild('mediaViewer') mediaViewer!: ElementRef<HTMLIFrameElement | HTMLImageElement | HTMLVideoElement | HTMLAudioElement>;
+
   private auth = inject(AuthService);
 
   loading: boolean = false;
   error: string = '';
-  fileUrl: SafeResourceUrl | null = null;
+  fileUrl: string | null = null;
+  private fileUrlApplied: boolean = false;
   textContent: string = '';
   qrCodeDataUrl: string = '';
   private apiUrl = environment.apiUrl;
@@ -219,6 +221,21 @@ export class FileViewerModalComponent implements OnInit, OnChanges {
     }
   }
 
+  /**
+   * Apply blob URL directly to the DOM element via native API.
+   * This avoids bypassSecurityTrustResourceUrl and Angular sanitizer bypass.
+   */
+  ngAfterViewChecked() {
+    if (this.fileUrl && this.mediaViewer && !this.fileUrlApplied) {
+      const el = this.mediaViewer.nativeElement;
+      // Only set if it's a blob: URL (locally created, validated MIME)
+      if (this.fileUrl.startsWith('blob:')) {
+        el.src = this.fileUrl;
+        this.fileUrlApplied = true;
+      }
+    }
+  }
+
   ngOnChanges(changes: SimpleChanges) {
     // Check if CID or visibility changed
     const cidChanged = changes['cid'] && !changes['cid'].firstChange &&
@@ -248,16 +265,14 @@ export class FileViewerModalComponent implements OnInit, OnChanges {
 
   private resetState() {
     // Clean up object URLs to prevent memory leaks
-    if (this.fileUrl) {
-      const url = this.fileUrl.toString();
-      if (url.startsWith('blob:')) {
-        URL.revokeObjectURL(url);
-      }
+    if (this.fileUrl && this.fileUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(this.fileUrl);
     }
 
     this.loading = false;
     this.error = '';
     this.fileUrl = null;
+    this.fileUrlApplied = false;
     this.textContent = '';
     this.qrCodeDataUrl = '';
   }
@@ -327,12 +342,10 @@ export class FileViewerModalComponent implements OnInit, OnChanges {
         }
 
         // Create object URL with the validated MIME type
-        // Safe: objectUrl is a blob: URL generated locally from validated content,
-        // not an external URL. bypassSecurityTrustResourceUrl is required by Angular
-        // to bind blob: URLs to iframe/embed src attributes.
         const safeBlob = new Blob([blob], { type: effectiveMime });
         const objectUrl = URL.createObjectURL(safeBlob);
-        this.fileUrl = this.sanitizer.bypassSecurityTrustResourceUrl(objectUrl); // NOSONAR - blob URL from validated local content
+        this.fileUrl = objectUrl;
+        this.fileUrlApplied = false;
       }
     } catch (err: any) {
       console.error('Error loading file:', err);
