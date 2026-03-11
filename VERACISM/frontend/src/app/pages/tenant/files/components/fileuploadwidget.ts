@@ -20,18 +20,20 @@ import { DialogModule } from 'primeng/dialog';
                     name="files[]" 
                     [multiple]="true"
                     accept=".pdf,.doc,.docx,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    [maxFileSize]="104857600"
+                    [maxFileSize]="5242880"
                     [showUploadButton]="false"
                     [showCancelButton]="false"
                     [auto]="false"
                     chooseLabel="Choose Files"
+                    invalidFileSizeMessageSummary="{0}: Invalid file size, "
+                    invalidFileSizeMessageDetail="maximum upload size is 5 MB."
                     styleClass="w-full"
                     (onSelect)="onFilesSelected($event)">
                     <ng-template #content>
                         <div class="flex flex-col items-center justify-center p-8 border-2 border-dashed border-surface-300 dark:border-surface-600 border-round">
                             <i class="pi pi-cloud-upload text-6xl text-400 mb-4"></i>
                             <p class="text-xl mb-2 text-900 dark:text-surface-0">Drag and drop files here to upload</p>
-                            <p class="text-600 dark:text-surface-400">or click to browse</p>
+                            <p class="text-600 dark:text-surface-400">or click to browse (max 5 MB per file)</p>
                         </div>
                     </ng-template>
                 </p-fileupload>
@@ -91,7 +93,7 @@ export class FileUploadWidget {
     ]);
 
     private readonly allowedExt = new Set(['pdf', 'doc', 'docx']);
-    private readonly maxSize = 104857600;
+    private readonly maxSize = 5242880;
 
     @Input() uploading: boolean = false;
     @Input() uploadProgress: number = 0;

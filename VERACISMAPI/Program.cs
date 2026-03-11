@@ -49,8 +49,8 @@ builder.Services.AddHttpClient<ILighthouseStorageService, LighthouseStorageServi
 // Register typed HttpClient for FilfoxService
 builder.Services.AddHttpClient<IFilfoxService, FilfoxService>(client =>
 {
-    client.BaseAddress = new Uri("https://filfox.info/");
-    client.DefaultRequestHeaders.Add("Accept", "application/json");
+  client.BaseAddress = new Uri("https://filfox.info/");
+  client.DefaultRequestHeaders.Add("Accept", "application/json");
 });
 
 // Register Repositories and Services
@@ -80,11 +80,58 @@ builder.Services.AddControllers(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
 {
+  // ── Two separate Swagger documents ──
+
+  // Public doc: only V1Controller (external API for integrators)
+  o.SwaggerDoc("public", new OpenApiInfo
+  {
+    Title = "VERACISM Public API",
+    Version = "v1",
+    Description = "External API for third-party integrators. Authenticate with your X-API-Key header."
+  });
+
+  // Internal doc: all controllers (admin/dev use only)
+  o.SwaggerDoc("internal", new OpenApiInfo
+  {
+    Title = "VERACISM Internal API",
+    Version = "v1",
+    Description = "Internal API for admin dashboard, tenant portal, and system management. Not publicly documented."
+  });
+
+  // Assign controllers to documents based on their type
+  o.DocInclusionPredicate((docName, apiDesc) =>
+  {
+    // Get the controller type
+    var controllerType = apiDesc.ActionDescriptor is Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor cad
+        ? cad.ControllerTypeInfo
+        : null;
+
+    if (controllerType == null) return false;
+
+    if (docName == "public")
+    {
+      // Public doc: only V1Controller
+      return controllerType == typeof(VERACISMAPI.Controllers.V1Controller);
+    }
+
+    // Internal doc: all controllers
+    return true;
+  });
+
   var xml = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
   var path = Path.Combine(AppContext.BaseDirectory, xml);
   if (File.Exists(path)) o.IncludeXmlComments(path, includeControllerXmlComments: true);
 
-  // Add JWT authentication to Swagger
+  // Add API Key authentication to Swagger (for public V1 endpoints)
+  o.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
+  {
+    Name = "X-API-Key",
+    Type = SecuritySchemeType.ApiKey,
+    In = ParameterLocation.Header,
+    Description = "Enter your API key"
+  });
+
+  // Add JWT authentication to Swagger (for internal endpoints)
   o.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
   {
     Name = "Authorization",
@@ -95,7 +142,7 @@ builder.Services.AddSwaggerGen(o =>
     Description = "Enter your Auth0 JWT token"
   });
 
-  // Apply the Bearer security requirement to every operation that has [Authorize]
+  // Apply the correct security requirement per operation
   o.OperationFilter<AuthorizeCheckOperationFilter>();
 });
 
@@ -109,7 +156,7 @@ builder.Services.AddCors(options =>
             "http://localhost:7023",           // Backend (same-origin)
             "http://127.0.0.1:4200",          // Localhost IP
             "http://127.0.0.1:7023",          // Backend IP
-            "https://your-frontend-domain.com" // Production domain
+            "https://veracism.pages.dev"       // Cloudflare Pages production
           )
           .AllowAnyMethod()
           .AllowAnyHeader()
@@ -232,21 +279,26 @@ app.UseStaticFiles();
 
 // Swagger in all environments for internal use
 app.UseSwagger();
+
+// ── Public Swagger UI at /swagger — only shows V1 (external API) ──
 app.UseSwaggerUI(c =>
 {
-  c.SwaggerEndpoint("/swagger/v1/swagger.json", "ClamavScanApi v1");
+  c.SwaggerEndpoint("/swagger/public/swagger.json", "VERACISM Public API v1");
   c.RoutePrefix = "swagger";
+  c.DocumentTitle = "VERACISM Public API";
 
-  // Inject the fetch-patch script that fixes the Swagger UI JWT truncation bug.
-  // Swagger UI shortens long tokens with the Unicode ellipsis character (U+2026)
-  // when rendering the Authorize dialog, then accidentally sends that truncated
-  // string as the actual header value, causing:
-  //   TypeError: Cannot convert value … to ByteString (charCode 8230 > 255)
-  // The script below intercepts window.fetch and recovers the full token before
-  // the request is dispatched.
   c.InjectJavascript("/swagger-auth-fix.js");
+  c.EnablePersistAuthorization();
+});
 
-  // Keep the token across page refreshes
+// ── Internal Swagger UI at /swagger-internal — shows ALL controllers ──
+app.UseSwaggerUI(c =>
+{
+  c.SwaggerEndpoint("/swagger/internal/swagger.json", "VERACISM Internal API v1");
+  c.RoutePrefix = "swagger-internal";
+  c.DocumentTitle = "VERACISM Internal API (Dev Only)";
+
+  c.InjectJavascript("/swagger-auth-fix.js");
   c.EnablePersistAuthorization();
 });
 
@@ -257,7 +309,7 @@ app.UseCors("AllowAngularApp");
 app.Use(async (context, next) =>
 {
   var origin = context.Request.Headers["Origin"].ToString();
-  if (!string.IsNullOrEmpty(origin) && origin.StartsWith("http://localhost"))
+  if (!string.IsNullOrEmpty(origin) && (origin.StartsWith("http://localhost") || origin == "https://veracism.pages.dev"))
   {
     context.Response.Headers["Access-Control-Allow-Origin"] = origin;
     context.Response.Headers["Access-Control-Allow-Credentials"] = "true";
@@ -284,21 +336,42 @@ app.Run();
 
 public class AuthorizeCheckOperationFilter : IOperationFilter
 {
-    public void Apply(OpenApiOperation operation, OperationFilterContext context)
-    {
-        // Check if the action has the [Authorize] attribute
-        var hasAuthorize = context.MethodInfo.DeclaringType
-            ?.GetCustomAttributes(inherit: true)
-            .Union(context.MethodInfo.GetCustomAttributes(inherit: true))
-            .Any(attr => attr.GetType() == typeof(AuthorizeAttribute)) == true;
+  public void Apply(OpenApiOperation operation, OperationFilterContext context)
+  {
+    // Check if the action or controller has [Authorize]
+    var hasAuthorize = context.MethodInfo.DeclaringType
+        ?.GetCustomAttributes(inherit: true)
+        .Union(context.MethodInfo.GetCustomAttributes(inherit: true))
+        .Any(attr => attr.GetType() == typeof(AuthorizeAttribute)) == true;
 
-        if (hasAuthorize)
-        {
-            operation.Security ??= new List<OpenApiSecurityRequirement>();
-            operation.Security.Add(new OpenApiSecurityRequirement
+    // Check if the action has [AllowAnonymous] (overrides [Authorize])
+    var hasAllowAnonymous = context.MethodInfo
+        .GetCustomAttributes(inherit: true)
+        .Any(attr => attr.GetType() == typeof(AllowAnonymousAttribute));
+
+    if (!hasAuthorize || hasAllowAnonymous)
+      return;
+
+    operation.Security ??= new List<OpenApiSecurityRequirement>();
+
+    // Determine if this is a V1Controller (uses ApiKey auth)
+    var isV1 = context.MethodInfo.DeclaringType == typeof(VERACISMAPI.Controllers.V1Controller);
+
+    if (isV1)
+    {
+      // V1 endpoints use X-API-Key header
+      operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                { new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "ApiKey" } }, Array.Empty<string>() }
+            });
+    }
+    else
+    {
+      // All other endpoints use JWT Bearer
+      operation.Security.Add(new OpenApiSecurityRequirement
             {
                 { new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } }, Array.Empty<string>() }
             });
-        }
     }
+  }
 }

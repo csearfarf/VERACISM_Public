@@ -241,6 +241,35 @@ export class FileService {
     }
 
     // -------------------------------------------------------
+    // File Upload Config (Tenant onload)
+    // -------------------------------------------------------
+
+    /**
+     * Get file upload configuration for tenant file-upload page.
+     * Returns YARA/ClamAV active status and file size limits.
+     * Restricted to tenant and app_integrator roles.
+     */
+    getFileUploadConfig(): Observable<{
+        yara: { active: boolean; enabledRulesCount: number };
+        clamav: { active: boolean };
+        fileLimits: { maxFileSizeBytes: number; maxFileSizeMB: number };
+    }> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Accept': 'application/json'
+                });
+
+                return this.http.get<any>(
+                    `${this.apiUrl}/scan/file-upload-config`,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    // -------------------------------------------------------
     // Tenant Users API
     // -------------------------------------------------------
 

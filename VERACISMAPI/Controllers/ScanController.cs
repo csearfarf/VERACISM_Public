@@ -77,12 +77,71 @@ namespace VERACISMAPI.Controllers
           : Problem("clamd ping failed");
     }
 
+    // ── NEW: GET /api/scan/file-upload-config ─────────────────────────
+    /// <summary>
+    /// Returns YARA and ClamAV service status plus file upload limits.
+    /// Used by the tenant file-upload page on load.
+    /// Restricted to tenant and app_integrator roles (via AdminOrTenant policy).
+    /// </summary>
+    [HttpGet("file-upload-config")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [Authorize(Policy = "AdminOrTenant")]
+    public async Task<IActionResult> GetFileUploadConfig(CancellationToken ct)
+    {
+      // ── ClamAV status ──
+      bool clamavOnline;
+      try
+      {
+        clamavOnline = await ClamClient.PingAsync(_cfg, ct);
+      }
+      catch
+      {
+        clamavOnline = false;
+      }
+
+      // ── YARA status ──
+      var yaraExePath = HttpContext.RequestServices
+          .GetRequiredService<IConfiguration>()["Yara:ExePath"] ?? "";
+      var yaraRulesDir = HttpContext.RequestServices
+          .GetRequiredService<IConfiguration>()["Yara:RulesDir"] ?? "";
+
+      bool yaraAvailable = System.IO.File.Exists(yaraExePath);
+      int enabledRulesCount = 0;
+
+      if (Directory.Exists(yaraRulesDir))
+      {
+        enabledRulesCount = Directory.GetFiles(yaraRulesDir, "*.yar")
+            .Count(f => !f.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase));
+      }
+
+      // YARA is "active" when the binary exists AND there is at least one enabled rule
+      bool yaraActive = yaraAvailable && enabledRulesCount > 0;
+
+      return Ok(new
+      {
+        yara = new
+        {
+          active = yaraActive,
+          enabledRulesCount
+        },
+        clamav = new
+        {
+          active = clamavOnline
+        },
+        fileLimits = new
+        {
+          maxFileSizeBytes = _cfg.MaxFileBytes,
+          maxFileSizeMB = _cfg.MaxFileBytes / (1024 * 1024)
+        }
+      });
+    }
+
     /// <summary>Scan uploaded files using ClamAV + YARA + PDF phishing analysis. Stores results in Lighthouse and database.</summary>
     /// <param name="files">Upload using multipart/form-data. Default key is FILES.</param>
     /// <param name="studentNumber">Student number (optional)</param>
     [HttpPost("scan-upload")]
-    [DisableRequestSizeLimit]
-    [RequestFormLimits(MultipartBodyLengthLimit = 209715200)]
+    [RequestSizeLimit(5_242_880)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 5_242_880)]
     [Authorize(Policy = "AdminOrTenant")]
     public async Task<IActionResult> Scan(
       [FromForm(Name = "FILES")] List<IFormFile> files,

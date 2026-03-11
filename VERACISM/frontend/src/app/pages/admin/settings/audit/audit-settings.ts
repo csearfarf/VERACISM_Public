@@ -175,7 +175,7 @@ export class AuditSettings implements OnInit {
                 const mapped = tenants.map(t => ({ label: t.name || t.code, value: t.tenantId ?? t.id }));
                 this.tenantOptions = [{ label: 'All Tenants', value: null }, ...mapped];
             },
-            error: () => {}
+            error: () => { }
         });
         this.loadLogs();
     }
@@ -259,7 +259,7 @@ export class AuditSettings implements OnInit {
                 document.body.removeChild(a);
                 window.URL.revokeObjectURL(url);
                 this.exporting = null;
-                
+
                 // Open the HTML file in a new tab so user can print to PDF
                 window.open(url, '_blank');
             },
