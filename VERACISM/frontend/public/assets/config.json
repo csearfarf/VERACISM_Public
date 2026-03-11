@@ -1,0 +1,9 @@
+{
+  "apiUrl": "https://sb-api.ismanila.org/Veracism/api",
+  "production": true,
+  "auth0": {
+    "domain": "dev-df03w7lkrgppd8h0.us.auth0.com",
+    "clientId": "Dzqo8DnIxgepKk1JzAZOhcWJ7RdOxsax",
+    "audience": "https://api.ismanila.org/veracism"
+  }
+}
