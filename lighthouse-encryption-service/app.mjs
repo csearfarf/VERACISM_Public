@@ -6,12 +6,34 @@ import lighthouse from "@lighthouse-web3/sdk"
 import kavach from "@lighthouse-web3/kavach"
 import { Wallet } from "ethers"
 import fs from "fs"
+import https from "node:https"
+import http from "node:http"
+import { webcrypto } from "node:crypto"
 
 dotenv.config()
+
+// ---------------------------------------------------------------------------
+// Structured logger — every line: [ISO-TIMESTAMP] LEVEL [reqId?] message
+// ---------------------------------------------------------------------------
+let _reqCounter = 0
+function ts() { return new Date().toISOString() }
+const log = {
+  info:  (msg, reqId) => console.log( `${ts()} INFO  ${reqId ? `[${reqId}] ` : ''}${msg}`),
+  warn:  (msg, reqId) => console.warn( `${ts()} WARN  ${reqId ? `[${reqId}] ` : ''}${msg}`),
+  error: (msg, reqId) => console.error(`${ts()} ERROR ${reqId ? `[${reqId}] ` : ''}${msg}`),
+}
 
 const upload = multer({ dest: "uploads/" })
 const app = express()
 app.use(express.json())
+
+// Attach a short request ID and start-time to every incoming request
+app.use((req, _res, next) => {
+  req.reqId = `R${(++_reqCounter).toString().padStart(5, '0')}`
+  req.startAt = Date.now()
+  log.info(`→ ${req.method} ${req.path}`, req.reqId)
+  next()
+})
 
 const LIGHTHOUSE_API_KEY = process.env.LIGHTHOUSE_API_KEY
 const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY
@@ -51,7 +73,7 @@ async function getEncryptionJWT() {
   if (error) throw new Error(`Kavach getJWT error: ${error}`)
 
   cachedJWT = { value: JWT, expiresAt: now + JWT_TTL_MS }
-  console.log(`[Cache] Kavach JWT cached, expires in ${JWT_TTL_MS / 60000} min`)
+  log.info(`[Cache] Kavach JWT refreshed — expires in ${JWT_TTL_MS / 60000} min`)
   return JWT
 }
 
@@ -67,8 +89,142 @@ async function getSignedMessage() {
 
   const result = { publicKey: signer.address, signedMessage }
   cachedSignedMsg = { value: result, expiresAt: now + SIGNED_MSG_TTL_MS }
-  console.log(`[Cache] Signed message cached, expires in ${SIGNED_MSG_TTL_MS / 60000} min`)
+  log.info(`[Cache] Signed message refreshed — expires in ${SIGNED_MSG_TTL_MS / 60000} min`)
   return result
+}
+
+// ---------------------------------------------------------------------------
+// Retry helper
+// ---------------------------------------------------------------------------
+const RETRYABLE_PATTERNS = ['fetch failed', 'econnreset', 'etimedout', 'econnrefused', 'socket hang up', 'network error', 'aborted']
+async function withRetry(fn, { maxAttempts = 3, baseDelayMs = 1500, label = 'op' } = {}) {
+  let lastErr
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      lastErr = err
+      const msg = (err.message ?? '').toLowerCase()
+      const isRetryable = RETRYABLE_PATTERNS.some(p => msg.includes(p)) ||
+                          err.code === 'ECONNRESET' ||
+                          err.code === 'ETIMEDOUT'
+      if (!isRetryable || attempt === maxAttempts) throw err
+      const delay = baseDelayMs * Math.pow(2, attempt - 1)
+      log.warn(`[${label}] Attempt ${attempt}/${maxAttempts} failed: ${err.message} — retrying in ${delay}ms`)
+      await new Promise(r => setTimeout(r, delay))
+    }
+  }
+  throw lastErr
+}
+
+// ---------------------------------------------------------------------------
+// IPFS gateway fallbacks (tried in order when the primary SDK path fails)
+// ---------------------------------------------------------------------------
+const IPFS_GATEWAYS = [
+  // Lighthouse's own Kubo RPC endpoint (same as SDK — but now with retry)
+  cid => ({ url: `https://gateway.lighthouse.storage/api/v0/cat/${cid}`, method: 'POST' }),
+  // Lighthouse HTTP gateway path
+  cid => ({ url: `https://gateway.lighthouse.storage/ipfs/${cid}`,        method: 'GET'  }),
+  // Public IPFS gateways
+  cid => ({ url: `https://ipfs.io/ipfs/${cid}`,                           method: 'GET'  }),
+  cid => ({ url: `https://cloudflare-ipfs.com/ipfs/${cid}`,               method: 'GET'  }),
+]
+
+// ---------------------------------------------------------------------------
+// fetchBytesNative: raw Node.js HTTPS client — avoids undici bodyTimeout that
+// fires during large IPFS file downloads and surfaces as "fetch failed".
+// ---------------------------------------------------------------------------
+function fetchBytesNative(url, method = 'GET', timeoutMs = 180_000, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    if (redirectsLeft < 0) return reject(new Error('Too many redirects'))
+    const lib = url.startsWith('https') ? https : http
+    const req = lib.request(url, { method }, (res) => {
+      // Follow redirects transparently
+      if ([301, 302, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume()
+        const target = res.headers.location.startsWith('http')
+          ? res.headers.location
+          : new URL(res.headers.location, url).href
+        fetchBytesNative(target, 'GET', timeoutMs, redirectsLeft - 1).then(resolve).catch(reject)
+        return
+      }
+      if (res.statusCode >= 400) {
+        res.resume()
+        return reject(new Error(`HTTP ${res.statusCode} from ${url}`))
+      }
+      const chunks = []
+      res.on('data',  chunk => chunks.push(chunk))
+      res.on('end',   ()    => resolve(Buffer.concat(chunks)))
+      res.on('error', reject)
+    })
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`Timed out after ${timeoutMs}ms: ${url}`)))
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Native AES-GCM / PBKDF2 decrypt — mirrors encryptionNode.js in the SDK.
+// Used when all SDK/gateway fetch paths fail so we can still decrypt bytes
+// we fetched ourselves.
+// ---------------------------------------------------------------------------
+async function decryptBytesNative(encryptedBuffer, password) {
+  const { subtle } = webcrypto
+  const enc   = new Uint8Array(encryptedBuffer)
+  const salt  = enc.slice(0, 16)
+  const iv    = enc.slice(16, 28)
+  const cipher = enc.slice(28)
+  const pwBytes = new TextEncoder().encode(password)
+  const baseKey = await subtle.importKey('raw', pwBytes, 'PBKDF2', false, ['deriveKey'])
+  const aesKey  = await subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 250_000, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  )
+  const plainBuf = await subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, cipher)
+  return Buffer.from(plainBuf)
+}
+
+// ---------------------------------------------------------------------------
+// safeDecryptFile: SDK path first (2 attempts), then multi-gateway fallback
+// ---------------------------------------------------------------------------
+async function safeDecryptFile(cid, key) {
+  // --- Path 1: Lighthouse SDK (already has 2-hr AbortController internally) ---
+  try {
+    return await withRetry(
+      () => lighthouse.decryptFile(cid, key),
+      { maxAttempts: 2, baseDelayMs: 2000, label: `decrypt-sdk:${cid.slice(0, 12)}` }
+    )
+  } catch (sdkErr) {
+    log.warn(`[Decrypt] SDK path exhausted (${sdkErr.message}) — falling back to gateway fetch`)
+  }
+
+  // --- Path 2: Fetch raw encrypted bytes → native AES-GCM decrypt ---
+  // Uses Node.js native https (no undici bodyTimeout risk on large files)
+  let lastErr
+  for (const gatewayFn of IPFS_GATEWAYS) {
+    const { url, method } = gatewayFn(cid)
+    log.info(`[Decrypt] Trying gateway: ${url}`)
+    try {
+      const t0 = Date.now()
+      const bytes = await withRetry(
+        () => fetchBytesNative(url, method, 180_000),
+        { maxAttempts: 2, baseDelayMs: 1500, label: `gateway:${url.slice(8, 35)}` }
+      )
+      log.info(`[Decrypt] Fetched ${bytes.length} bytes in ${Date.now() - t0}ms — decrypting natively`)
+      const td = Date.now()
+      const decrypted = await decryptBytesNative(bytes, key)
+      log.info(`[Decrypt] Native decrypt succeeded: ${decrypted.length} bytes in ${Date.now() - td}ms`)
+      return decrypted
+    } catch (err) {
+      log.warn(`[Decrypt] Gateway failed: ${url} — ${err.message}`)
+      lastErr = err
+    }
+  }
+
+  throw new Error(`All decrypt paths exhausted. Last error: ${lastErr?.message}`)
 }
 
 app.get("/health", (req, res) => {
@@ -86,77 +242,79 @@ app.get("/health", (req, res) => {
 app.post("/cache/invalidate", requireApiKey, (req, res) => {
   cachedJWT = { value: null, expiresAt: 0 }
   cachedSignedMsg = { value: null, expiresAt: 0 }
-  console.log(`[Cache] Manually invalidated`)
+  log.info(`[Cache] Manually invalidated`, req.reqId)
   res.json({ status: "ok", message: "Caches invalidated" })
 })
 
 app.post("/upload-encrypted", requireApiKey, upload.single("file"), async (req, res) => {
+  const rid = req.reqId
   try {
     if (!req.file) {
+      log.warn(`[Upload] No file in request`, rid)
       return res.status(400).json({ error: "file is required (multipart/form-data, field name 'file')" })
     }
 
-    const jwt = await getEncryptionJWT()
+    log.info(`[Upload] Received file: ${req.file.originalname} (${req.file.size ?? '?'} bytes)`, rid)
+    const t0 = Date.now()
 
-    // Uses Lighthouse SDK encrypted upload
-    const result = await lighthouse.uploadEncrypted(
-      req.file.path,          // path on disk
-      LIGHTHOUSE_API_KEY,
-      WALLET_PUBLIC_KEY,
-      jwt
+    const jwt = await getEncryptionJWT()
+    log.info(`[Upload] JWT ready — starting encrypted upload`, rid)
+
+    // Uses Lighthouse SDK encrypted upload — wrapped with retry for transient network failures
+    const result = await withRetry(
+      () => lighthouse.uploadEncrypted(req.file.path, LIGHTHOUSE_API_KEY, WALLET_PUBLIC_KEY, jwt),
+      { maxAttempts: 3, baseDelayMs: 2000, label: 'upload-encrypted' }
     )
 
-    // result.data[0].Hash is the CID as shown in docs
+    const cid = result.data[0].Hash
+    log.info(`[Upload] Complete — CID: ${cid} size: ${result.data[0].Size} elapsed: ${Date.now() - t0}ms`, rid)
+
+    res.setHeader('X-Request-Id', rid)
     return res.json({
-      cid: result.data[0].Hash,
+      cid,
       name: result.data[0].Name,
       size: result.data[0].Size
     })
   } catch (err) {
-    console.error(err)
+    log.error(`[Upload] Failed after ${Date.now() - req.startAt}ms: ${err.message}`, rid)
     res.status(500).json({ error: "Upload failed", details: err.message })
   } finally {
     // Clean up temp file
     if (req.file?.path) {
       fs.unlink(req.file.path, (unlinkErr) => {
-        if (unlinkErr) console.warn(`[Upload] Failed to delete temp file: ${req.file.path}`, unlinkErr.message)
+        if (unlinkErr) log.warn(`[Upload] Failed to delete temp file: ${req.file.path} — ${unlinkErr.message}`, rid)
       })
     }
   }
 })
 
 app.get("/view-encrypted/:cid", requireApiKey, async (req, res) => {
+  const rid = req.reqId
+  const cid = req.params.cid
   try {
-    const cid = req.params.cid
     const filename = req.query.filename || "document"
+    log.info(`[View] CID: ${cid} filename: ${filename}`, rid)
 
-    console.log(`[View] Decrypting CID: ${cid}, filename: ${filename}`)
-
+    const t0 = Date.now()
     const { publicKey, signedMessage } = await getSignedMessage()
 
-    console.log(`[View] Fetching encryption key...`)
-    const keyObject = await lighthouse.fetchEncryptionKey(
-      cid,
-      publicKey,
-      signedMessage
-    )
+    log.info(`[View] Fetching encryption key...`, rid)
+    const tk = Date.now()
+    const keyObject = await lighthouse.fetchEncryptionKey(cid, publicKey, signedMessage)
 
     if (!keyObject || !keyObject.data || !keyObject.data.key) {
       throw new Error('Failed to fetch encryption key')
     }
+    log.info(`[View] Encryption key fetched in ${Date.now() - tk}ms`, rid)
 
-    console.log(`[View] Encryption key fetched successfully`)
-
-    // 2) Decrypt the file
-    console.log(`[View] Decrypting file...`)
-    const decrypted = await lighthouse.decryptFile(cid, keyObject.data.key)
-
-    console.log(`[View] File decrypted successfully, size: ${decrypted.length} bytes`)
+    log.info(`[View] Decrypting file...`, rid)
+    const td = Date.now()
+    const decrypted = await safeDecryptFile(cid, keyObject.data.key)
+    log.info(`[View] Decrypted ${decrypted.length} bytes in ${Date.now() - td}ms (total: ${Date.now() - t0}ms)`, rid)
 
     // 3) Determine content type from filename
     const ext = filename.split('.').pop().toLowerCase()
     let contentType = 'application/octet-stream'
-
     if (ext === 'pdf') contentType = 'application/pdf'
     else if (['jpg', 'jpeg'].includes(ext)) contentType = 'image/jpeg'
     else if (ext === 'png') contentType = 'image/png'
@@ -171,68 +329,50 @@ app.get("/view-encrypted/:cid", requireApiKey, async (req, res) => {
     else if (ext === 'mp3') contentType = 'audio/mpeg'
     else if (ext === 'wav') contentType = 'audio/wav'
 
-    console.log(`[View] Content-Type: ${contentType}`)
-
-    // 4) Send decrypted file for inline viewing
+    log.info(`[View] Sending — Content-Type: ${contentType}`, rid)
     res.setHeader('Content-Type', contentType)
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`)
     res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('X-Request-Id', rid)
     res.send(Buffer.from(decrypted))
   } catch (err) {
-    console.error('[View] Error:', err.message, err.stack)
-    res.status(500).json({
-      error: "View/decrypt failed",
-      details: err.message,
-      cid: req.params.cid
-    })
+    log.error(`[View] Failed CID: ${cid} after ${Date.now() - req.startAt}ms — ${err.message}\n${err.stack}`, rid)
+    res.status(500).json({ error: "View/decrypt failed", details: err.message, cid })
   }
 })
 
 app.get("/download-encrypted/:cid", requireApiKey, async (req, res) => {
+  const rid = req.reqId
+  const cid = req.params.cid
   try {
-    const cid = req.params.cid
     const filename = req.query.filename || `${cid}.bin`
+    log.info(`[Download] CID: ${cid} filename: ${filename}`, rid)
 
-    console.log(`[Download] Decrypting CID: ${cid}, filename: ${filename}`)
-
+    const t0 = Date.now()
     const { publicKey, signedMessage } = await getSignedMessage()
 
-    // 1) Get file encryption key for this CID
-    console.log(`[Download] Fetching encryption key...`)
-    const keyObject = await lighthouse.fetchEncryptionKey(
-      cid,
-      publicKey,
-      signedMessage
-    )
+    log.info(`[Download] Fetching encryption key...`, rid)
+    const tk = Date.now()
+    const keyObject = await lighthouse.fetchEncryptionKey(cid, publicKey, signedMessage)
 
     if (!keyObject || !keyObject.data || !keyObject.data.key) {
       throw new Error('Failed to fetch encryption key')
     }
+    log.info(`[Download] Encryption key fetched in ${Date.now() - tk}ms`, rid)
 
-    console.log(`[Download] Encryption key fetched successfully`)
+    log.info(`[Download] Decrypting file...`, rid)
+    const td = Date.now()
+    const decrypted = await safeDecryptFile(cid, keyObject.data.key)
+    log.info(`[Download] Decrypted ${decrypted.length} bytes in ${Date.now() - td}ms (total: ${Date.now() - t0}ms)`, rid)
 
-    // 2) Decrypt the file
-    console.log(`[Download] Decrypting file...`)
-    const decrypted = await lighthouse.decryptFile(cid, keyObject.data.key)
-
-    console.log(`[Download] File decrypted successfully, size: ${decrypted.length} bytes`)
-
-    // 3) Send decrypted bytes back to caller as download
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${filename}"`
-    )
-    res.setHeader("Content-Type", "application/octet-stream")
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.setHeader('Content-Type', 'application/octet-stream')
     res.setHeader('Access-Control-Allow-Origin', '*')
-
+    res.setHeader('X-Request-Id', rid)
     res.send(Buffer.from(decrypted))
   } catch (err) {
-    console.error('[Download] Error:', err.message, err.stack)
-    res.status(500).json({
-      error: "Download/decrypt failed",
-      details: err.message,
-      cid: req.params.cid
-    })
+    log.error(`[Download] Failed CID: ${cid} after ${Date.now() - req.startAt}ms — ${err.message}\n${err.stack}`, rid)
+    res.status(500).json({ error: "Download/decrypt failed", details: err.message, cid })
   }
 })
 
@@ -249,11 +389,8 @@ app.get("/balance", requireApiKey, async (req, res) => {
       remaining: balance.data.dataLimit - balance.data.dataUsed
     })
   } catch (err) {
-    console.error('[Balance] Error:', err.message)
-    res.status(500).json({
-      error: "Failed to get balance",
-      details: err.message
-    })
+    log.error(`[Balance] ${err.message}`, req.reqId)
+    res.status(500).json({ error: "Failed to get balance", details: err.message })
   }
 })
 
@@ -267,11 +404,8 @@ app.get("/wallet", requireApiKey, async (req, res) => {
       publicKey: WALLET_PUBLIC_KEY
     })
   } catch (err) {
-    console.error('[Wallet] Error:', err.message)
-    res.status(500).json({
-      error: "Failed to get wallet info",
-      details: err.message
-    })
+    log.error(`[Wallet] ${err.message}`, req.reqId)
+    res.status(500).json({ error: "Failed to get wallet info", details: err.message })
   }
 })
 
@@ -302,11 +436,8 @@ app.get("/uploads", requireApiKey, async (req, res) => {
       walletAddress: publicKey
     })
   } catch (err) {
-    console.error('[Uploads] Error:', err.message)
-    res.status(500).json({
-      error: "Failed to get uploads",
-      details: err.message
-    })
+    log.error(`[Uploads] ${err.message}`, req.reqId)
+    res.status(500).json({ error: "Failed to get uploads", details: err.message })
   }
 })
 
@@ -317,8 +448,7 @@ app.get("/deal-status/:cid", requireApiKey, async (req, res) => {
   try {
     const cid = req.params.cid
     
-    console.log(`[Deal Status] Checking deal status for CID: ${cid}`)
-    
+    log.info(`[Deal Status] Checking CID: ${cid}`, req.reqId)
     const dealStatus = await lighthouse.dealStatus(cid)
     
     res.json({
@@ -331,12 +461,8 @@ app.get("/deal-status/:cid", requireApiKey, async (req, res) => {
       lastUpdate: dealStatus.data.lastUpdate
     })
   } catch (err) {
-    console.error('[Deal Status] Error:', err.message)
-    res.status(500).json({
-      error: "Failed to get deal status",
-      details: err.message,
-      cid: req.params.cid
-    })
+    log.error(`[Deal Status] ${err.message}`, req.reqId)
+    res.status(500).json({ error: "Failed to get deal status", details: err.message, cid: req.params.cid })
   }
 })
 
@@ -344,17 +470,17 @@ app.get("/deal-status/:cid", requireApiKey, async (req, res) => {
 
 const port = process.env.PORT || 4001
 const server = app.listen(port, async () => {
-  console.log(`Lighthouse encryption service listening on port ${port}`)
+  log.info(`Lighthouse encryption service listening on port ${port}`)
 
   // -- Performance: warm up caches at startup so the first real request is fast --
   try {
-    console.log(`[Startup] Warming up Kavach JWT cache...`)
+    log.info(`[Startup] Warming up Kavach JWT cache...`)
     await getEncryptionJWT()
-    console.log(`[Startup] Warming up Lighthouse signed message cache...`)
+    log.info(`[Startup] Warming up Lighthouse signed message cache...`)
     await getSignedMessage()
-    console.log(`[Startup] Cache warm-up complete — first requests will be fast`)
+    log.info(`[Startup] Cache warm-up complete — first requests will be fast`)
   } catch (err) {
-    console.warn(`[Startup] Cache warm-up failed (will retry on first request):`, err.message)
+    log.warn(`[Startup] Cache warm-up failed (will retry on first request): ${err.message}`)
   }
 })
 
@@ -363,9 +489,9 @@ server.keepAliveTimeout = 65_000  // slightly above typical ALB/nginx 60s
 server.headersTimeout = 66_000
 
 process.on("SIGTERM", () => {
-  console.log("SIGTERM received, shutting down gracefully...")
+  log.info("SIGTERM received — shutting down gracefully")
   server.close(() => {
-    console.log("Server closed")
+    log.info("Server closed")
     process.exit(0)
   })
 })
