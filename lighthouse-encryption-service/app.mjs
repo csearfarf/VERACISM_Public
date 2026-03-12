@@ -6,6 +6,8 @@ import lighthouse from "@lighthouse-web3/sdk"
 import kavach from "@lighthouse-web3/kavach"
 import { Wallet } from "ethers"
 import fs from "fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 import https from "node:https"
 import http from "node:http"
 import { webcrypto } from "node:crypto"
@@ -13,14 +15,55 @@ import { webcrypto } from "node:crypto"
 dotenv.config()
 
 // ---------------------------------------------------------------------------
-// Structured logger — every line: [ISO-TIMESTAMP] LEVEL [reqId?] message
+// Structured logger — writes to stdout AND to /logs/app-YYYY-MM-DD.log
+// Each line: [ISO-TIMESTAMP] LEVEL [reqId?] message
 // ---------------------------------------------------------------------------
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const LOGS_DIR = path.join(__dirname, 'logs')
+try {
+  fs.mkdirSync(LOGS_DIR, { recursive: true })
+} catch (err) {
+  console.error(`FATAL: Cannot create logs directory ${LOGS_DIR}: ${err.message}`)
+}
+
+let _currentLogDate = ''
+let _logStream = null
+
+function getLogStream() {
+  const today = new Date().toISOString().slice(0, 10) // YYYY-MM-DD
+  if (today !== _currentLogDate || !_logStream) {
+    if (_logStream) _logStream.end()
+    _currentLogDate = today
+    const logPath = path.join(LOGS_DIR, `app-${today}.log`)
+    _logStream = fs.createWriteStream(logPath, { flags: 'a' })
+    _logStream.on('error', (err) => console.error(`Log stream error: ${err.message}`))
+  }
+  return _logStream
+}
+
 let _reqCounter = 0
 function ts() { return new Date().toISOString() }
+
+function emit(level, consoleFn, msg, reqId) {
+  const line = `${ts()} ${level} ${reqId ? `[${reqId}] ` : ''}${msg}`
+  consoleFn.call(console, line)
+  try { getLogStream().write(line + '\n') } catch (_) { /* stream init failed */ }
+}
+
 const log = {
-  info:  (msg, reqId) => console.log( `${ts()} INFO  ${reqId ? `[${reqId}] ` : ''}${msg}`),
-  warn:  (msg, reqId) => console.warn( `${ts()} WARN  ${reqId ? `[${reqId}] ` : ''}${msg}`),
-  error: (msg, reqId) => console.error(`${ts()} ERROR ${reqId ? `[${reqId}] ` : ''}${msg}`),
+  info:  (msg, reqId) => emit('INFO ', console.log,   msg, reqId),
+  warn:  (msg, reqId) => emit('WARN ', console.warn,  msg, reqId),
+  error: (msg, reqId) => emit('ERROR', console.error, msg, reqId),
+}
+
+// Verify logs directory is writable at startup
+try {
+  const probe = path.join(LOGS_DIR, '.write-test')
+  fs.writeFileSync(probe, 'ok')
+  fs.unlinkSync(probe)
+  console.log(`[Boot] Logs directory confirmed writable: ${LOGS_DIR}`)
+} catch (err) {
+  console.error(`[Boot] WARNING: Logs directory NOT writable (${LOGS_DIR}): ${err.message}`)
 }
 
 const upload = multer({ dest: "uploads/" })
@@ -43,14 +86,14 @@ const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY
 // -- Performance: reuse a single Wallet instance instead of re-creating per request --
 const signer = new Wallet(WALLET_PRIVATE_KEY)
 
-// -- Performance: cache Kavach JWT and Lighthouse signed messages --
-// JWTs and signed auth messages are valid for a window; re-fetching on every
-// request adds 2-3 serial external round-trips (~6-20s on remote servers).
-const JWT_TTL_MS = 50 * 60 * 1000  // 50 minutes (Kavach JWTs last ~1hr)
-const SIGNED_MSG_TTL_MS = 50 * 60 * 1000
+// -- Performance: cache Kavach JWT only --
+// The JWT is a stable session token valid for ~1 hr — safe to cache.
+// The signed message from lighthouse.getAuthMessage() is a single-use
+// server-side nonce: reusing it causes Kavach nodes to recover a wrong
+// address and throw the "0xabc === 0xdef" error. Always generate fresh.
+const JWT_TTL_MS = 50 * 60 * 1000  // 50 minutes
 
 let cachedJWT = { value: null, expiresAt: 0 }
-let cachedSignedMsg = { value: null, expiresAt: 0 }
 
 function requireApiKey(req, res, next) {
   if (!INTERNAL_API_KEY) return next()
@@ -78,19 +121,13 @@ async function getEncryptionJWT() {
 }
 
 async function getSignedMessage() {
-  const now = Date.now()
-  if (cachedSignedMsg.value && now < cachedSignedMsg.expiresAt) {
-    return cachedSignedMsg.value
-  }
-
+  // Always fetch a fresh auth message — the nonce is single-use on Kavach's
+  // servers. Caching the signed message causes a recovered-address mismatch
+  // on the second request and breaks fetchEncryptionKey.
   const authRes = await lighthouse.getAuthMessage(signer.address)
   const messageRequested = authRes.data.message
   const signedMessage = await signer.signMessage(messageRequested)
-
-  const result = { publicKey: signer.address, signedMessage }
-  cachedSignedMsg = { value: result, expiresAt: now + SIGNED_MSG_TTL_MS }
-  log.info(`[Cache] Signed message refreshed — expires in ${SIGNED_MSG_TTL_MS / 60000} min`)
-  return result
+  return { publicKey: signer.address, signedMessage }
 }
 
 // ---------------------------------------------------------------------------
@@ -216,7 +253,7 @@ async function safeDecryptFile(cid, key) {
       log.info(`[Decrypt] Fetched ${bytes.length} bytes in ${Date.now() - t0}ms — decrypting natively`)
       const td = Date.now()
       const decrypted = await decryptBytesNative(bytes, key)
-      log.info(`[Decrypt] Native decrypt succeeded: ${decrypted.length} bytes in ${Date.now() - td}ms`)
+      log.info(`[Decrypt] Native decrypt succeeded: ${decrypted.byteLength ?? decrypted.length} bytes in ${Date.now() - td}ms`)
       return decrypted
     } catch (err) {
       log.warn(`[Decrypt] Gateway failed: ${url} — ${err.message}`)
@@ -233,7 +270,6 @@ app.get("/health", (req, res) => {
     service: "lighthouse-encryption-service",
     cacheStatus: {
       jwtCached: cachedJWT.value !== null && Date.now() < cachedJWT.expiresAt,
-      signedMsgCached: cachedSignedMsg.value !== null && Date.now() < cachedSignedMsg.expiresAt
     }
   })
 })
@@ -241,9 +277,8 @@ app.get("/health", (req, res) => {
 // Allow operators to force-refresh cached credentials without restarting
 app.post("/cache/invalidate", requireApiKey, (req, res) => {
   cachedJWT = { value: null, expiresAt: 0 }
-  cachedSignedMsg = { value: null, expiresAt: 0 }
-  log.info(`[Cache] Manually invalidated`, req.reqId)
-  res.json({ status: "ok", message: "Caches invalidated" })
+  log.info(`[Cache] JWT invalidated`, req.reqId)
+  res.json({ status: "ok", message: "JWT cache invalidated" })
 })
 
 app.post("/upload-encrypted", requireApiKey, upload.single("file"), async (req, res) => {
@@ -310,7 +345,7 @@ app.get("/view-encrypted/:cid", requireApiKey, async (req, res) => {
     log.info(`[View] Decrypting file...`, rid)
     const td = Date.now()
     const decrypted = await safeDecryptFile(cid, keyObject.data.key)
-    log.info(`[View] Decrypted ${decrypted.length} bytes in ${Date.now() - td}ms (total: ${Date.now() - t0}ms)`, rid)
+    log.info(`[View] Decrypted ${decrypted.byteLength ?? decrypted.length} bytes in ${Date.now() - td}ms (total: ${Date.now() - t0}ms)`, rid)
 
     // 3) Determine content type from filename
     const ext = filename.split('.').pop().toLowerCase()
@@ -363,7 +398,7 @@ app.get("/download-encrypted/:cid", requireApiKey, async (req, res) => {
     log.info(`[Download] Decrypting file...`, rid)
     const td = Date.now()
     const decrypted = await safeDecryptFile(cid, keyObject.data.key)
-    log.info(`[Download] Decrypted ${decrypted.length} bytes in ${Date.now() - td}ms (total: ${Date.now() - t0}ms)`, rid)
+    log.info(`[Download] Decrypted ${decrypted.byteLength ?? decrypted.length} bytes in ${Date.now() - td}ms (total: ${Date.now() - t0}ms)`, rid)
 
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
     res.setHeader('Content-Type', 'application/octet-stream')
@@ -476,8 +511,6 @@ const server = app.listen(port, async () => {
   try {
     log.info(`[Startup] Warming up Kavach JWT cache...`)
     await getEncryptionJWT()
-    log.info(`[Startup] Warming up Lighthouse signed message cache...`)
-    await getSignedMessage()
     log.info(`[Startup] Cache warm-up complete — first requests will be fast`)
   } catch (err) {
     log.warn(`[Startup] Cache warm-up failed (will retry on first request): ${err.message}`)
@@ -492,6 +525,7 @@ process.on("SIGTERM", () => {
   log.info("SIGTERM received — shutting down gracefully")
   server.close(() => {
     log.info("Server closed")
-    process.exit(0)
+    if (_logStream) _logStream.end(() => process.exit(0))
+    else process.exit(0)
   })
 })

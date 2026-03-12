@@ -5,7 +5,9 @@
   "main": "app.mjs",
   "scripts": {
     "start": "node app.mjs",
-    "dev": "node --watch app.mjs"
+    "dev": "node --watch app.mjs",
+    "service:install": "node install-service.cjs",
+    "service:uninstall": "node uninstall-service.cjs"
   },
   "dependencies": {
     "@lighthouse-web3/kavach": "^0.2.1",
@@ -13,6 +15,7 @@
     "dotenv": "^17.2.3",
     "ethers": "^6.16.0",
     "express": "^5.2.1",
-    "multer": "^2.0.2"
+    "multer": "^2.0.2",
+    "node-windows": "^1.0.0-beta.8"
   }
 }
