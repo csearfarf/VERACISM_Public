@@ -237,4 +237,17 @@ export class AdminReportDetail implements OnInit {
             default: return 'secondary';
         }
     }
+
+    getScanResultSeverity(result: string): 'success' | 'warning' | 'danger' | 'secondary' {
+        switch (result?.toLowerCase()) {
+            case 'clean':
+            case 'no_match':
+            case 'safe': return 'success';
+            case 'suspicious':
+            case 'infected':
+            case 'matched':
+            case 'failed': return 'danger';
+            default: return 'secondary';
+        }
+    }
 }

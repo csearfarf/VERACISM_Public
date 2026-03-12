@@ -68,6 +68,10 @@ builder.Services.AddHttpClient<IEmailService, EmailService>();
 builder.Services.AddScoped<IPdfAnalyzerService, PdfAnalyzerService>();
 builder.Services.AddScoped<IYaraService, YaraService>();
 
+// Background upload queue and worker
+builder.Services.AddSingleton<VERACISMAPI.Services.IBackgroundUploadQueue, VERACISMAPI.Services.BackgroundUploadQueue>();
+builder.Services.AddHostedService<VERACISMAPI.Services.BackgroundUploadWorker>();
+
 // Register global filters
 builder.Services.AddScoped<VERACISMAPI.Filters.ValidateUserExistsFilter>();
 

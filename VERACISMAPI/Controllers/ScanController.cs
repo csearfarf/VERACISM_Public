@@ -140,8 +140,9 @@ namespace VERACISMAPI.Controllers
     /// <param name="files">Upload using multipart/form-data. Default key is FILES.</param>
     /// <param name="studentNumber">Student number (optional)</param>
     [HttpPost("scan-upload")]
-    [RequestSizeLimit(5_242_880)]
-    [RequestFormLimits(MultipartBodyLengthLimit = 5_242_880)]
+    // Allow larger multipart uploads (200 MB)
+    [RequestSizeLimit(209_715_200)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 209_715_200)]
     [Authorize(Policy = "AdminOrTenant")]
     public async Task<IActionResult> Scan(
       [FromForm(Name = "FILES")] List<IFormFile> files,
@@ -221,29 +222,35 @@ namespace VERACISMAPI.Controllers
             continue;
           }
 
-          // Save file temporarily for all scans
+          // Save file temporarily for all scans (stream directly to disk to avoid double-buffering)
           var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{f.FileName}");
           tempFiles.Add(tempPath);
 
-          byte[] fileBytes;
-          using (var ms = new MemoryStream())
+          // Stream upload to temp file
+          var tSaveStart = DateTime.UtcNow;
+          using (var targetFs = System.IO.File.Create(tempPath))
+          using (var src = f.OpenReadStream())
           {
-            await f.OpenReadStream().CopyToAsync(ms, ct);
-            fileBytes = ms.ToArray();
+            await src.CopyToAsync(targetFs, ct);
+            await targetFs.FlushAsync(ct);
           }
+          _log.LogInformation("Saved upload to temp file: {TempPath} in {ElapsedMs}ms", tempPath, (DateTime.UtcNow - tSaveStart).TotalMilliseconds);
 
-          await System.IO.File.WriteAllBytesAsync(tempPath, fileBytes, ct);
-
-          // Calculate SHA256 hash
+          // Calculate SHA256 hash from file stream
+          var tHashStart = DateTime.UtcNow;
           byte[] sha256Hash;
           using (var sha256 = SHA256.Create())
+          using (var fsForHash = System.IO.File.OpenRead(tempPath))
           {
-            sha256Hash = sha256.ComputeHash(fileBytes);
+            sha256Hash = sha256.ComputeHash(fsForHash);
           }
+          _log.LogInformation("Computed SHA256 for {FileName} in {ElapsedMs}ms", f.FileName, (DateTime.UtcNow - tHashStart).TotalMilliseconds);
 
-          // Step 1: ClamAV scan (all files)
-          using var clamStream = new MemoryStream(fileBytes);
+          // Step 1: ClamAV scan (all files) - use file stream
+          var tClamStart = DateTime.UtcNow;
+          using var clamStream = System.IO.File.OpenRead(tempPath);
           var clamResult = await ClamClient.ScanPathAsync(clamStream, f.FileName, _cfg, ct);
+          _log.LogInformation("ClamAV scan for {FileName} completed in {ElapsedMs}ms (infected={Infected})", f.FileName, (DateTime.UtcNow - tClamStart).TotalMilliseconds, clamResult.Infected);
           _log.LogInformation("ClamAV scan complete: {FileName}, Infected: {Infected}", f.FileName, clamResult.Infected);
 
           // Step 2: YARA scan (all files)
@@ -366,12 +373,48 @@ namespace VERACISMAPI.Controllers
             {
               _log.LogInformation("Uploading encrypted to Lighthouse: {FileName}", f.FileName);
 
-              using var uploadStream = new MemoryStream(fileBytes);
-              var uploadResponse = await _lighthouseStorage.UploadFileAsync(uploadStream, f.FileName, ct);
-              lighthouseCid = uploadResponse.Hash;
+              // If the client requested background upload, enqueue and return (report finalized now)
+              var backgroundFlag = false;
+              if (Request?.Form != null && Request.Form.ContainsKey("background"))
+              {
+                var v = Request.Form["background"].FirstOrDefault();
+                backgroundFlag = string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) || v == "1";
+              }
 
-              await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
-              _log.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID}", f.FileName, lighthouseCid);
+              if (backgroundFlag)
+              {
+                // Enqueue background upload job
+                try
+                {
+                  var uploadJob = new Services.BackgroundUploadJob
+                  {
+                    TempPath = tempPath,
+                    FileName = f.FileName,
+                    ReportId = report.ReportId,
+                    TenantId = tenantId,
+                    ActorUpn = user.Email ?? auth0UserId
+                  };
+                  var queue = HttpContext.RequestServices.GetRequiredService<Services.IBackgroundUploadQueue>();
+                  queue.Enqueue(uploadJob);
+                  _log.LogInformation("Enqueued background upload job for ReportId={ReportId}, File={FileName}", report.ReportId, f.FileName);
+                  // Prevent the controller-finally cleanup from deleting the temp file
+                  try { tempFiles.Remove(tempPath); } catch { }
+                }
+                catch (Exception qEx)
+                {
+                  _log.LogError(qEx, "Failed to enqueue background upload job for {FileName}", f.FileName);
+                }
+              }
+              else
+              {
+                var tUploadStart = DateTime.UtcNow;
+                using var uploadStream = System.IO.File.OpenRead(tempPath);
+                var uploadResponse = await _lighthouseStorage.UploadFileAsync(uploadStream, f.FileName, ct);
+                lighthouseCid = uploadResponse.Hash;
+
+                await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
+                _log.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID} in {ElapsedMs}ms", f.FileName, lighthouseCid, (DateTime.UtcNow - tUploadStart).TotalMilliseconds);
+              }
             }
             catch (Exception ex)
             {
