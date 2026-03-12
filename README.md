@@ -65,6 +65,17 @@ lighthouse-encryption-service/      # Node.js encryption proxy for Lighthouse SD
 
 ---
 
+## Engineering Constitution
+
+Spec and planning governance for this repository is defined in
+`.specify/memory/constitution.md`.
+
+When generating or reviewing feature artifacts (`spec.md`, `plan.md`, `tasks.md`), apply
+constitution rules for tenant isolation, thin endpoints with DI, contract/error
+consistency, deterministic tests, and operational visibility.
+
+---
+
 ## Prerequisites
 
 Before running locally, ensure you have:

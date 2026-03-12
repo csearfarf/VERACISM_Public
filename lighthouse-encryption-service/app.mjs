@@ -18,6 +18,18 @@ const WALLET_PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY
 const WALLET_PUBLIC_KEY = process.env.WALLET_PUBLIC_KEY
 const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY
 
+// -- Performance: reuse a single Wallet instance instead of re-creating per request --
+const signer = new Wallet(WALLET_PRIVATE_KEY)
+
+// -- Performance: cache Kavach JWT and Lighthouse signed messages --
+// JWTs and signed auth messages are valid for a window; re-fetching on every
+// request adds 2-3 serial external round-trips (~6-20s on remote servers).
+const JWT_TTL_MS = 50 * 60 * 1000  // 50 minutes (Kavach JWTs last ~1hr)
+const SIGNED_MSG_TTL_MS = 50 * 60 * 1000
+
+let cachedJWT = { value: null, expiresAt: 0 }
+let cachedSignedMsg = { value: null, expiresAt: 0 }
+
 function requireApiKey(req, res, next) {
   if (!INTERNAL_API_KEY) return next()
   const key = req.headers["x-api-key"]
@@ -28,31 +40,54 @@ function requireApiKey(req, res, next) {
 }
 
 async function getEncryptionJWT() {
-  const signer = new Wallet(WALLET_PRIVATE_KEY)
+  const now = Date.now()
+  if (cachedJWT.value && now < cachedJWT.expiresAt) {
+    return cachedJWT.value
+  }
+
   const authMessage = await kavach.getAuthMessage(signer.address)
   const signedMessage = await signer.signMessage(authMessage.message)
   const { JWT, error } = await kavach.getJWT(signer.address, signedMessage)
   if (error) throw new Error(`Kavach getJWT error: ${error}`)
+
+  cachedJWT = { value: JWT, expiresAt: now + JWT_TTL_MS }
+  console.log(`[Cache] Kavach JWT cached, expires in ${JWT_TTL_MS / 60000} min`)
   return JWT
 }
 
 async function getSignedMessage() {
-  const signer = new Wallet(WALLET_PRIVATE_KEY)
+  const now = Date.now()
+  if (cachedSignedMsg.value && now < cachedSignedMsg.expiresAt) {
+    return cachedSignedMsg.value
+  }
 
-  // get auth message from Lighthouse SDK
   const authRes = await lighthouse.getAuthMessage(signer.address)
   const messageRequested = authRes.data.message
-
   const signedMessage = await signer.signMessage(messageRequested)
 
-  return {
-    publicKey: signer.address,
-    signedMessage
-  }
+  const result = { publicKey: signer.address, signedMessage }
+  cachedSignedMsg = { value: result, expiresAt: now + SIGNED_MSG_TTL_MS }
+  console.log(`[Cache] Signed message cached, expires in ${SIGNED_MSG_TTL_MS / 60000} min`)
+  return result
 }
 
 app.get("/health", (req, res) => {
-  res.json({ status: "ok", service: "lighthouse-encryption-service" })
+  res.json({
+    status: "ok",
+    service: "lighthouse-encryption-service",
+    cacheStatus: {
+      jwtCached: cachedJWT.value !== null && Date.now() < cachedJWT.expiresAt,
+      signedMsgCached: cachedSignedMsg.value !== null && Date.now() < cachedSignedMsg.expiresAt
+    }
+  })
+})
+
+// Allow operators to force-refresh cached credentials without restarting
+app.post("/cache/invalidate", requireApiKey, (req, res) => {
+  cachedJWT = { value: null, expiresAt: 0 }
+  cachedSignedMsg = { value: null, expiresAt: 0 }
+  console.log(`[Cache] Manually invalidated`)
+  res.json({ status: "ok", message: "Caches invalidated" })
 })
 
 app.post("/upload-encrypted", requireApiKey, upload.single("file"), async (req, res) => {
@@ -62,8 +97,6 @@ app.post("/upload-encrypted", requireApiKey, upload.single("file"), async (req, 
     }
 
     const jwt = await getEncryptionJWT()
-
-    console.log(jwt)
 
     // Uses Lighthouse SDK encrypted upload
     const result = await lighthouse.uploadEncrypted(
@@ -310,9 +343,24 @@ app.get("/deal-status/:cid", requireApiKey, async (req, res) => {
 
 
 const port = process.env.PORT || 4001
-const server = app.listen(port, () => {
+const server = app.listen(port, async () => {
   console.log(`Lighthouse encryption service listening on port ${port}`)
+
+  // -- Performance: warm up caches at startup so the first real request is fast --
+  try {
+    console.log(`[Startup] Warming up Kavach JWT cache...`)
+    await getEncryptionJWT()
+    console.log(`[Startup] Warming up Lighthouse signed message cache...`)
+    await getSignedMessage()
+    console.log(`[Startup] Cache warm-up complete — first requests will be fast`)
+  } catch (err) {
+    console.warn(`[Startup] Cache warm-up failed (will retry on first request):`, err.message)
+  }
 })
+
+// -- Performance: keep-alive and timeout tuning for deployed environments --
+server.keepAliveTimeout = 65_000  // slightly above typical ALB/nginx 60s
+server.headersTimeout = 66_000
 
 process.on("SIGTERM", () => {
   console.log("SIGTERM received, shutting down gracefully...")
