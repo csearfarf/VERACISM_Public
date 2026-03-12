@@ -488,7 +488,10 @@ namespace VERACISMAPI.Controllers
       if (yaraResult?.Matches.Any(m => m.Severity == "MEDIUM") == true || pdfAnalysis?.RiskScore >= 50)
         return "MEDIUM";
 
-      // LOW: Some suspicious indicators
+      // LOW: Any YARA match not already classified above (unknown/custom severity), or moderate PDF risk
+      if (yaraResult?.IsMatch == true)
+        return "LOW";
+
       if (pdfAnalysis?.RiskScore >= 30)
         return "LOW";
 

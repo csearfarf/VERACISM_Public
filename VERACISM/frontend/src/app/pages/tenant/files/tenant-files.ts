@@ -128,14 +128,27 @@ export class TenantFiles implements OnInit {
 
                     const result = event.body;
                     if (result && result.results) {
-                        // Show success message for each file
+                        // Show toast for each scanned file
                         result.results.forEach(fileResult => {
-                            const severity = fileResult.threatLevel === 'SAFE' || fileResult.threatLevel === 'LOW' ? 'success' :
-                                fileResult.threatLevel === 'MEDIUM' ? 'warn' : 'error';
+                            // A file is unsafe if any engine flagged it, regardless of threatLevel label
+                            const isUnsafe =
+                                fileResult.clamav?.infected === true ||
+                                fileResult.yara?.isMatch === true ||
+                                (fileResult.yara?.matches?.length ?? 0) > 0 ||
+                                fileResult.pdfAnalysis?.isSuspicious === true;
+
+                            // Override SAFE label when engines say otherwise
+                            const effectiveThreat = isUnsafe && fileResult.threatLevel === 'SAFE'
+                                ? 'UNSAFE'
+                                : fileResult.threatLevel;
+
+                            const severity = isUnsafe ? 'error' :
+                                effectiveThreat === 'SAFE' || effectiveThreat === 'LOW' ? 'success' :
+                                effectiveThreat === 'MEDIUM' ? 'warn' : 'error';
 
                             this.messageService.add({
                                 severity,
-                                summary: `${fileResult.file} - ${fileResult.threatLevel}`,
+                                summary: `${fileResult.file} - ${effectiveThreat}`,
                                 detail: fileResult.lighthouse.uploaded ?
                                     `Scan complete. Stored in Lighthouse: ${fileResult.lighthouse.cid}` :
                                     `Scan complete. File not stored due to threat level.`,

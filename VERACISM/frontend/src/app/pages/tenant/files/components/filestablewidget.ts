@@ -30,10 +30,10 @@ import { TooltipModule } from 'primeng/tooltip';
                     </ng-template>
                     <ng-template pTemplate="body" let-file>
                         <tr>
-                            <td>
+                            <td style="max-width: 220px;">
                                 <div class="flex items-center gap-2">
-                                    <i [class]="'pi ' + getFileIcon(file.filename)"></i>
-                                    <span class="font-medium text-900 dark:text-surface-0">{{ file.filename }}</span>
+                                    <i [class]="'pi ' + getFileIcon(file.filename)" class="shrink-0"></i>
+                                    <span class="font-medium text-900 dark:text-surface-0 overflow-hidden text-ellipsis whitespace-nowrap block" [title]="file.filename">{{ file.filename }}</span>
                                 </div>
                             </td>
                             <td>
@@ -58,12 +58,14 @@ import { TooltipModule } from 'primeng/tooltip';
                                     [severity]="getStatusSeverity(file.status)">
                                 </p-tag>
                             </td>
-                            <td>
-                                <button pButton icon="pi pi-eye" class="p-button-text mr-1" pTooltip="View File" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
-                                <button pButton icon="pi pi-copy" class="p-button-text mr-1" pTooltip="Copy CID" [disabled]="!file.cid" (click)="copyCid(file.cid)"></button>
-                                <button pButton icon="pi pi-qrcode" class="p-button-text mr-1" pTooltip="QR Code" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
-                                <button pButton icon="pi pi-download" class="p-button-text mr-1" pTooltip="Download" [disabled]="!file.cid" (click)="onDownloadFile.emit(file)"></button>
-                                <button pButton icon="pi pi-trash" class="p-button-text p-button-danger" pTooltip="Delete" (click)="onDeleteFile.emit(file)"></button>
+                            <td style="white-space: nowrap;">
+                                <div class="flex items-center gap-1">
+                                    <button pButton icon="pi pi-eye" class="p-button-text p-button-sm p-button-rounded" pTooltip="View File" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
+                                    <button pButton icon="pi pi-copy" class="p-button-text p-button-sm p-button-rounded" pTooltip="Copy CID" [disabled]="!file.cid" (click)="copyCid(file.cid)"></button>
+                                    <button pButton icon="pi pi-qrcode" class="p-button-text p-button-sm p-button-rounded" pTooltip="QR Code" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
+                                    <button pButton icon="pi pi-download" class="p-button-text p-button-sm p-button-rounded" pTooltip="Download" [disabled]="!file.cid" (click)="onDownloadFile.emit(file)"></button>
+                                    <button pButton icon="pi pi-trash" class="p-button-text p-button-sm p-button-rounded p-button-danger" pTooltip="Delete" (click)="onDeleteFile.emit(file)"></button>
+                                </div>
                             </td>
                         </tr>
                     </ng-template>

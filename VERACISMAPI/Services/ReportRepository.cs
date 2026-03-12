@@ -337,12 +337,14 @@ public class ReportRepository : IReportRepository
         if (clamavResult?.Result == "infected")
             return "CRITICAL";
 
-        // Check YARA for high severity matches
+        // Check YARA results
         var yaraResult = scanResults.FirstOrDefault(sr => sr.Engine == "yara");
         if (yaraResult?.Details != null && yaraResult.Details.Contains("\"severity\":\"CRITICAL\"", StringComparison.OrdinalIgnoreCase))
             return "CRITICAL";
         if (yaraResult?.Details != null && yaraResult.Details.Contains("\"severity\":\"HIGH\"", StringComparison.OrdinalIgnoreCase))
             return "HIGH";
+        if (yaraResult?.Details != null && yaraResult.Details.Contains("\"severity\":\"MEDIUM\"", StringComparison.OrdinalIgnoreCase))
+            return "MEDIUM";
 
         // Check PDF analyzer risk score
         var pdfResult = scanResults.FirstOrDefault(sr => sr.Engine == "pdf_analyzer");
@@ -364,6 +366,10 @@ public class ReportRepository : IReportRepository
                 // Malformed JSON — skip PDF risk scoring
             }
         }
+
+        // Any YARA match not classified above (unknown/custom severity) → LOW
+        if (yaraResult?.Result == "suspicious")
+            return "LOW";
 
         return "SAFE";
     }
