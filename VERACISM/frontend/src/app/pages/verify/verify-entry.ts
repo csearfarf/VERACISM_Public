@@ -3,20 +3,21 @@ import { Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { RippleModule } from 'primeng/ripple';
 
 @Component({
     selector: 'app-verify-entry',
     standalone: true,
-    imports: [RouterModule, FormsModule, ButtonModule, InputTextModule],
+    imports: [RouterModule, FormsModule, ButtonModule, InputTextModule, RippleModule],
     template: `
         <div class="bg-surface-0 min-h-screen flex flex-col">
             <!-- Top bar -->
             <div class="py-4 px-6 lg:px-20 flex items-center justify-between border-b border-surface-200">
-                <a routerLink="/" class="flex items-center gap-2 no-underline">
-                    <i class="pi pi-shield text-2xl text-primary"></i>
-                    <span class="text-surface-900 font-bold text-xl">VERACISM</span>
+                <a routerLink="/" class="flex items-center no-underline">
+                    <img src="veracism.svg" [style]="{'width':'50px'}">
+                    <span class="text-surface-900 dark:text-surface-0 font-medium text-2xl leading-normal ml-2">VERACISM</span>
                 </a>
-                <p-button label="Login" icon="pi pi-sign-in" routerLink="/login" [rounded]="true" [text]="true" />
+                <button pButton pRipple label="Login" routerLink="/login" [rounded]="true" [text]="true"></button>
             </div>
 
             <!-- Hero -->
@@ -66,7 +67,7 @@ export class VerifyEntryPage {
     cidInput = '';
     error = signal('');
 
-    constructor(private router: Router) {}
+    constructor(private router: Router) { }
 
     navigate(): void {
         const cid = this.cidInput.trim();
