@@ -33,7 +33,7 @@ public class ClamavController : ControllerBase
   {
     // Already running?
     if (await PingClamdAsync(ct))
-      return Ok(new { alreadyRunning = true, started = true, message = "ClamAV daemon is already running.." });
+      return Ok(new { alreadyRunning = true, started = true, message = "ClamAV daemon is already running." });
 
     var clamdExe = Path.Combine(_cfg.InstallDir, "clamd.exe");
     if (!System.IO.File.Exists(clamdExe))
