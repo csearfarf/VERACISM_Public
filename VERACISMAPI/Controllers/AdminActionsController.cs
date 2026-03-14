@@ -15,7 +15,7 @@ public class AdminActionsController : ControllerBase
         _logger = logger;
     }
 
-    /// <summary>Upload a replacement YARA ruleset (.yar file).</summary>
+    /// <summary>Upload a replacement YARA rulesets (.yar file).</summary>
     [HttpPost("yara/upload-ruleset")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
