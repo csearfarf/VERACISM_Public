@@ -1,15 +1,15 @@
 <div class="bg-surface-0 min-h-screen">
     <!-- Top bar -->
     <div class="py-4 px-6 lg:px-20 flex items-center justify-between border-b border-surface-200">
-        <a routerLink="/" class="flex items-center gap-2 no-underline">
-            <i class="pi pi-shield text-2xl text-primary"></i>
-            <span class="text-surface-900 font-bold text-xl">VERACISM</span>
+        <a routerLink="/" class="flex items-center no-underline">
+            <img src="veracism.svg" [style]="{'width':'50px'}">
+            <span class="text-surface-900 dark:text-surface-0 font-medium text-2xl leading-normal ml-2">VERACISM</span>
         </a>
         <div class="flex gap-2">
             @if (isAuthenticated()) {
-                <p-button label="Dashboard" icon="pi pi-home" routerLink="/dashboard" [rounded]="true" [text]="true" />
+                <button pButton pRipple label="Dashboard" icon="pi pi-home" routerLink="/dashboard" [rounded]="true" [text]="true"></button>
             } @else {
-                <p-button label="Login" icon="pi pi-sign-in" routerLink="/login" [rounded]="true" [text]="true" />
+                <button pButton pRipple label="Login" routerLink="/login" [rounded]="true" [text]="true"></button>
             }
         </div>
     </div>
