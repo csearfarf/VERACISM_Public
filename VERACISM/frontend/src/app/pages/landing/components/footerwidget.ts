@@ -5,38 +5,60 @@ import { Router, RouterModule } from '@angular/router';
     selector: 'footer-widget',
     imports: [RouterModule],
     template: `
-        <div class="py-12 px-12 mx-0 mt-20 lg:mx-20">
-            <div class="grid grid-cols-12 gap-4">
-                <div class="col-span-12 md:col-span-2">
-                    <a (click)="router.navigate(['/pages/landing'], { fragment: 'home' })" class="flex flex-wrap items-center justify-center md:justify-start md:mb-0 mb-6 cursor-pointer">
-                        <img src="veracism.svg" [style]="{'width':'50px'}">
-                        <span class="text-surface-900 dark:text-surface-0 font-medium text-2xl leading-normal mr-20 ml-2">VERACISM</span>
-                    </a>
+        <div class="px-6 lg:px-24 pt-16 pb-8 bg-surface-100 dark:bg-surface-800 border-t border-surface-200 dark:border-surface-700">
+            <div class="max-w-screen-xl mx-auto">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-12 mb-12">
+                    <!-- Logo Column -->
+                    <div class="lg:col-span-3">
+                        <a (click)="router.navigate(['/'], { fragment: 'home' })"
+                           class="flex items-center gap-2 cursor-pointer mb-4">
+                            <img src="veracism.svg" style="width: 36px; height: 36px;" alt="VERACISM">
+                            <span class="text-surface-900 dark:text-surface-0 font-bold text-xl">VERACISM</span>
+                        </a>
+                        <p class="text-sm leading-relaxed text-surface-500 dark:text-surface-400">
+                            A permanent, decentralized, blockchain-backed storage for immutable reports.
+                        </p>
+                    </div>
+
+                    <!-- Spacer -->
+                    <div class="hidden lg:block lg:col-span-3"></div>
+
+                    <!-- Resources -->
+                    <div class="lg:col-span-2">
+                        <h4 class="font-semibold text-sm uppercase tracking-widest mb-5 text-surface-700 dark:text-surface-200">Resources</h4>
+                        <ul class="list-none p-0 m-0 flex flex-col gap-3">
+                            <li><a routerLink="/docs" class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">API Documentation</a></li>
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">Integration Guides</a></li>
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">Best Practices</a></li>
+                        </ul>
+                    </div>
+
+                    <!-- Support -->
+                    <div class="lg:col-span-2">
+                        <h4 class="font-semibold text-sm uppercase tracking-widest mb-5 text-surface-700 dark:text-surface-200">Support</h4>
+                        <ul class="list-none p-0 m-0 flex flex-col gap-3">
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">Contact Us</a></li>
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">FAQ</a></li>
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">Status</a></li>
+                        </ul>
+                    </div>
+
+                    <!-- Legal -->
+                    <div class="lg:col-span-2">
+                        <h4 class="font-semibold text-sm uppercase tracking-widest mb-5 text-surface-700 dark:text-surface-200">Legal</h4>
+                        <ul class="list-none p-0 m-0 flex flex-col gap-3">
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">Privacy Policy</a></li>
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">Terms of Service</a></li>
+                            <li><a class="text-sm cursor-pointer text-surface-500 dark:text-surface-400 hover:text-primary transition-colors duration-200">Security</a></li>
+                        </ul>
+                    </div>
                 </div>
 
-                <div class="col-span-12 md:col-span-10">
-                    <div class="grid grid-cols-12 gap-8 text-center md:text-left">
-                        <div class="col-span-12 md:col-span-4">
-                            <h4 class="font-medium text-2xl leading-normal mb-6 text-surface-900 dark:text-surface-0">Resources</h4>
-                            <a routerLink="/docs" class="leading-normal text-xl block cursor-pointer mb-2 text-surface-700 dark:text-surface-100">API Documentation</a>
-                            <a class="leading-normal text-xl block cursor-pointer mb-2 text-surface-700 dark:text-surface-100">Integration Guides</a>
-                            <a class="leading-normal text-xl block cursor-pointer text-surface-700 dark:text-surface-100">Best Practices</a>
-                        </div>
-
-                        <div class="col-span-12 md:col-span-4">
-                            <h4 class="font-medium text-2xl leading-normal mb-6 text-surface-900 dark:text-surface-0">Support</h4>
-                            <a class="leading-normal text-xl block cursor-pointer mb-2 text-surface-700 dark:text-surface-100">Contact Us</a>
-                            <a class="leading-normal text-xl block cursor-pointer mb-2 text-surface-700 dark:text-surface-100">FAQ</a>
-                            <a class="leading-normal text-xl block cursor-pointer text-surface-700 dark:text-surface-100">Status</a>
-                        </div>
-
-                        <div class="col-span-12 md:col-span-4">
-                            <h4 class="font-medium text-2xl leading-normal mb-6 text-surface-900 dark:text-surface-0">Legal</h4>
-                            <a class="leading-normal text-xl block cursor-pointer mb-2 text-surface-700 dark:text-surface-100">Privacy Policy</a>
-                            <a class="leading-normal text-xl block cursor-pointer mb-2 text-surface-700 dark:text-surface-100">Terms of Service</a>
-                            <a class="leading-normal text-xl block cursor-pointer text-surface-700 dark:text-surface-100">Security</a>
-                        </div>
-                    </div>
+                <!-- Divider + Copyright -->
+                <div class="pt-8 border-t border-surface-200 dark:border-surface-700">
+                    <p class="text-center text-xs text-surface-400 dark:text-surface-500">
+                        &copy; 2025 VERACISM &mdash; International School Manila. All rights reserved.
+                    </p>
                 </div>
             </div>
         </div>
