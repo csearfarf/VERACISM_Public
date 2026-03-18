@@ -10,11 +10,11 @@ import { Component } from '@angular/core';
             <p class="text-lg text-600 dark:text-surface-400 mb-4">
                 The VERACISM API provides a comprehensive file verification platform that combines malware scanning, 
                 immutable storage, and cryptographic verification. All API endpoints are accessed via HTTPS at 
-                <code class="bg-surface-100 dark:bg-surface-700 px-2 py-1 rounded">https://api.veracism.io</code>.
+                <code class="bg-surface-100 dark:bg-surface-700 px-2 py-1 rounded">https://sb-api.ismanila.org/Veracism/api/v1/</code>.
             </p>
             <div class="bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-500 p-4 mb-4">
                 <h4 class="text-lg font-semibold mb-2 text-blue-900 dark:text-blue-300">Base URL</h4>
-                <code class="text-blue-800 dark:text-blue-200">https://api.veracism.io/v1</code>
+                <code class="text-blue-800 dark:text-blue-200">https://sb-api.ismanila.org/Veracism/api/v1/</code>
             </div>
             <h3 class="text-xl font-semibold mb-3 text-900 dark:text-surface-0">Key Features</h3>
             <ul class="list-disc list-inside space-y-2 text-600 dark:text-surface-400">
