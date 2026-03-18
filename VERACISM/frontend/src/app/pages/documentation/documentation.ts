@@ -58,279 +58,60 @@ const LANGUAGES: { key: string; label: string }[] = [
 // ---------------------------------------------------------------------------
 
 const ENDPOINT_GROUPS: EndpointGroup[] = [
+    // ── Upload ────────────────────────────────────────────────────────────────
     {
-        tag: 'Reports',
-        icon: 'pi pi-file',
+        tag: 'Upload',
+        icon: 'pi pi-upload',
         endpoints: [
             {
-                id: 'reports-tenant',
-                method: 'GET',
-                path: '/api/Reports/tenant/{tenantId}',
-                summary: 'List reports by tenant',
-                description: 'Returns a paginated list of scan reports belonging to the specified tenant. Admin users can query any tenant; tenant users can only access their own.',
+                id: 'v1-scan-upload',
+                method: 'POST',
+                path: '/scan-upload',
+                summary: 'Upload and scan a document',
+                description: 'Uploads one or more documents via API key. Runs the full multi-layer scan pipeline (ClamAV, YARA, PDF phishing analysis). Files that pass are encrypted and stored on Lighthouse/IPFS. Requires the write:reports scope.',
                 auth: true,
                 params: [
-                    { name: 'tenantId', in: 'path', required: true, type: 'integer', description: 'The numeric tenant identifier' },
-                    { name: 'page', in: 'query', required: false, type: 'integer', description: 'Page number (default: 1)' },
-                    { name: 'pageSize', in: 'query', required: false, type: 'integer', description: 'Items per page (default: 10, max: 100)' }
+                    { name: 'FILES', in: 'body', required: true, type: 'binary', description: 'One or more files sent as multipart/form-data under the field name FILES (max 200 MB each).' },
+                    { name: 'studentNumber', in: 'body', required: false, type: 'string', description: 'Student number to associate the document with. Must belong to your tenant.' }
                 ],
                 responseCodes: [
-                    { code: 200, description: 'Paginated list of reports' },
-                    { code: 401, description: 'Missing or invalid credentials' },
-                    { code: 403, description: 'Not authorized for this tenant' }
+                    { code: 200, description: 'Scan complete — results array with per-file CID, threat level, and scan details' },
+                    { code: 400, description: 'No files provided, invalid file size, or student not found' },
+                    { code: 401, description: 'Missing or invalid API key' },
+                    { code: 403, description: 'API key does not have the write:reports scope' },
+                    { code: 413, description: 'File exceeds the 200 MB size limit' }
                 ],
                 sampleResponse: `{
-  "data": [
+  "requestId": "a1b2c3d4e5f6...",
+  "tenantId": 1,
+  "results": [
     {
-      "id": 42,
-      "cid": "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb924...",
-      "filename": "transcript_2025.pdf",
-      "status": 2,
-      "createdAt": "2025-06-15T08:22:10Z"
-    }
-  ],
-  "page": 1,
-  "pageSize": 10,
-  "totalCount": 87
-}`,
-                codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Reports/tenant/1?page=1&pageSize=10" \\
-  -H "X-API-Key: your_api_key"`,
-                    javascript: `const res = await fetch(
-  '${BASE_URL}/api/Reports/tenant/1?page=1&pageSize=10',
-  { headers: { 'X-API-Key': 'your_api_key' } }
-);
-const data = await res.json();`,
-                    python: `import requests
-
-resp = requests.get(
-    '${BASE_URL}/api/Reports/tenant/1',
-    params={'page': 1, 'pageSize': 10},
-    headers={'X-API-Key': 'your_api_key'}
-)
-data = resp.json()`,
-                    php: `<?php
-$ch = curl_init('${BASE_URL}/api/Reports/tenant/1?page=1&pageSize=10');
-curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-$response = curl_exec($ch);
-curl_close($ch);
-$data = json_decode($response, true);`
-                }
-            },
-            {
-                id: 'reports-user',
-                method: 'GET',
-                path: '/api/Reports/user/{userId}',
-                summary: 'List reports by user',
-                description: 'Returns scan reports uploaded by a specific user.',
-                auth: true,
-                params: [
-                    { name: 'userId', in: 'path', required: true, type: 'string (GUID)', description: 'The user identifier' }
-                ],
-                responseCodes: [
-                    { code: 200, description: 'List of reports' },
-                    { code: 401, description: 'Missing or invalid credentials' },
-                    { code: 403, description: 'Not authorized to view this user\'s reports' }
-                ],
-                sampleResponse: `{
-  "data": [
-    {
-      "id": 12,
-      "cid": "QmT5NvUtoM5nWFfrQdVrFtvGfKFmG7AHE8P34isapyhCxX",
-      "sha256": "a1b2c3d4e5f6...",
-      "filename": "diploma.pdf",
-      "status": 2,
-      "createdAt": "2025-05-20T14:10:00Z"
+      "file": "transcript_2025.pdf",
+      "reportId": 43,
+      "studentId": 15,
+      "clamav": { "infected": false, "signature": null },
+      "yara": { "isMatch": false, "matches": [] },
+      "pdfAnalysis": { "isSuspicious": false, "riskScore": 0 },
+      "threatLevel": "SAFE",
+      "lighthouse": {
+        "uploaded": true,
+        "cid": "QmNewCidFromUpload..."
+      },
+      "sha256": "b5bb9d8014a0f9b1d61e21e796d78dc...",
+      "verificationUrl": "/verify/QmNewCidFromUpload..."
     }
   ]
 }`,
                 codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Reports/user/abc-def-123" \\
-  -H "X-API-Key: your_api_key"`,
-                    javascript: `const res = await fetch(
-  '${BASE_URL}/api/Reports/user/abc-def-123',
-  { headers: { 'X-API-Key': 'your_api_key' } }
-);
-const data = await res.json();`,
-                    python: `import requests
-
-resp = requests.get(
-    '${BASE_URL}/api/Reports/user/abc-def-123',
-    headers={'X-API-Key': 'your_api_key'}
-)
-data = resp.json()`,
-                    php: `<?php
-$ch = curl_init('${BASE_URL}/api/Reports/user/abc-def-123');
-curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-$response = curl_exec($ch);
-curl_close($ch);
-$data = json_decode($response, true);`
-                }
-            },
-            {
-                id: 'reports-my',
-                method: 'GET',
-                path: '/api/Reports/my-reports',
-                summary: 'My reports',
-                description: 'Returns the currently authenticated user\'s own scan reports with pagination.',
-                auth: true,
-                params: [
-                    { name: 'page', in: 'query', required: false, type: 'integer', description: 'Page number (default: 1)' },
-                    { name: 'pageSize', in: 'query', required: false, type: 'integer', description: 'Items per page (default: 10, max: 100)' }
-                ],
-                responseCodes: [
-                    { code: 200, description: 'Paginated list of your reports' },
-                    { code: 401, description: 'Missing or invalid credentials' }
-                ],
-                sampleResponse: `{
-  "data": [
-    {
-      "id": 5,
-      "cid": "QmRzg7fcXFq7v8pHTab3vhWYEzNNBJpKDG9A1ZxfWaNfEh",
-      "sha256": "f8e2a1b9c3d4...",
-      "filename": "grades_sem1.pdf",
-      "status": 2,
-      "createdAt": "2025-07-01T09:15:30Z"
-    }
-  ],
-  "page": 1,
-  "pageSize": 10,
-  "totalCount": 3
-}`,
-                codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Reports/my-reports?page=1&pageSize=10" \\
-  -H "X-API-Key: your_api_key"`,
-                    javascript: `const res = await fetch(
-  '${BASE_URL}/api/Reports/my-reports?page=1&pageSize=10',
-  { headers: { 'X-API-Key': 'your_api_key' } }
-);
-const data = await res.json();`,
-                    python: `import requests
-
-resp = requests.get(
-    '${BASE_URL}/api/Reports/my-reports',
-    params={'page': 1, 'pageSize': 10},
-    headers={'X-API-Key': 'your_api_key'}
-)
-data = resp.json()`,
-                    php: `<?php
-$ch = curl_init('${BASE_URL}/api/Reports/my-reports?page=1&pageSize=10');
-curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-$response = curl_exec($ch);
-curl_close($ch);
-$data = json_decode($response, true);`
-                }
-            },
-            {
-                id: 'reports-detail',
-                method: 'GET',
-                path: '/api/Reports/{reportId}',
-                summary: 'Get report detail',
-                description: 'Returns the full scan report including all scan results (ClamAV, YARA, PDF phishing analysis), file metadata, and storage CID.',
-                auth: true,
-                params: [
-                    { name: 'reportId', in: 'path', required: true, type: 'integer', description: 'The report identifier' }
-                ],
-                responseCodes: [
-                    { code: 200, description: 'Full report object' },
-                    { code: 401, description: 'Missing or invalid credentials' },
-                    { code: 403, description: 'Not authorized to view this report' },
-                    { code: 404, description: 'Report not found' }
-                ],
-                sampleResponse: `{
-  "id": 42,
-  "cid": "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
-  "sha256": "e3b0c44298fc1c149afbf4c8996fb924...",
-  "filename": "transcript_2025.pdf",
-  "fileSize": 1048576,
-  "mimeType": "application/pdf",
-  "status": 2,
-  "threatLevel": "SAFE",
-  "scanResults": [
-    { "engine": "ClamAV", "result": "clean", "details": null },
-    { "engine": "YARA", "result": "clean", "ruleName": null },
-    { "engine": "PdfPhishing", "result": "clean", "details": null }
-  ],
-  "createdAt": "2025-06-15T08:22:10Z",
-  "createdBy": "user@example.com"
-}`,
-                codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Reports/42" \\
-  -H "X-API-Key: your_api_key"`,
-                    javascript: `const res = await fetch(
-  '${BASE_URL}/api/Reports/42',
-  { headers: { 'X-API-Key': 'your_api_key' } }
-);
-const report = await res.json();`,
-                    python: `import requests
-
-resp = requests.get(
-    '${BASE_URL}/api/Reports/42',
-    headers={'X-API-Key': 'your_api_key'}
-)
-report = resp.json()`,
-                    php: `<?php
-$ch = curl_init('${BASE_URL}/api/Reports/42');
-curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-$response = curl_exec($ch);
-curl_close($ch);
-$report = json_decode($response, true);`
-                }
-            }
-        ]
-    },
-    {
-        tag: 'Scan',
-        icon: 'pi pi-shield',
-        endpoints: [
-            {
-                id: 'scan-upload',
-                method: 'POST',
-                path: '/api/scan/scan-upload',
-                summary: 'Upload and scan a document',
-                description: 'Uploads a document for multi-layer security scanning (ClamAV, YARA, PDF phishing analysis). If the file passes, it is encrypted and stored on Lighthouse/IPFS. Returns the scan report with CID.',
-                auth: true,
-                params: [
-                    { name: 'file', in: 'body', required: true, type: 'binary', description: 'The document file (multipart/form-data, max 200 MB)' },
-                    { name: 'studentId', in: 'body', required: false, type: 'integer', description: 'Student record to associate with this document' }
-                ],
-                responseCodes: [
-                    { code: 200, description: 'Scan report with CID and results' },
-                    { code: 400, description: 'No file provided or invalid form data' },
-                    { code: 401, description: 'Missing or invalid credentials' },
-                    { code: 413, description: 'File exceeds size limit' },
-                    { code: 422, description: 'Malware detected — file rejected' }
-                ],
-                sampleResponse: `{
-  "id": 43,
-  "cid": "QmNewCidFromUpload...",
-  "sha256": "b5bb9d8014a0f9b1d61e21e796d78dc...",
-  "filename": "certificate.pdf",
-  "fileSize": 524288,
-  "status": 1,
-  "threatLevel": "SAFE",
-  "scanResults": [
-    { "engine": "ClamAV", "result": "clean" },
-    { "engine": "YARA", "result": "clean" },
-    { "engine": "PdfPhishing", "result": "clean" }
-  ],
-  "createdAt": "2025-07-10T12:00:00Z"
-}`,
-                codeExamples: {
-                    curl: `curl -X POST "${BASE_URL}/api/scan/scan-upload" \\
+                    curl: `curl -X POST "${BASE_URL}/scan-upload" \\
   -H "X-API-Key: your_api_key" \\
-  -F "file=@certificate.pdf" \\
-  -F "studentId=15"`,
+  -F "FILES=@transcript_2025.pdf" \\
+  -F "studentNumber=2023-00123"`,
                     javascript: `const formData = new FormData();
-formData.append('file', fileInput.files[0]);
-formData.append('studentId', '15');
+formData.append('FILES', fileInput.files[0]);
+formData.append('studentNumber', '2023-00123');
 
-const res = await fetch('${BASE_URL}/api/scan/scan-upload', {
+const res = await fetch('${BASE_URL}/scan-upload', {
   method: 'POST',
   headers: { 'X-API-Key': 'your_api_key' },
   body: formData
@@ -338,21 +119,21 @@ const res = await fetch('${BASE_URL}/api/scan/scan-upload', {
 const report = await res.json();`,
                     python: `import requests
 
-with open('certificate.pdf', 'rb') as f:
+with open('transcript_2025.pdf', 'rb') as f:
     resp = requests.post(
-        '${BASE_URL}/api/scan/scan-upload',
+        '${BASE_URL}/scan-upload',
         headers={'X-API-Key': 'your_api_key'},
-        files={'file': f},
-        data={'studentId': 15}
+        files={'FILES': f},
+        data={'studentNumber': '2023-00123'}
     )
 report = resp.json()`,
                     php: `<?php
-$ch = curl_init('${BASE_URL}/api/scan/scan-upload');
+$ch = curl_init('${BASE_URL}/scan-upload');
 curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
 curl_setopt($ch, CURLOPT_POST, true);
 curl_setopt($ch, CURLOPT_POSTFIELDS, [
-    'file' => new CURLFile('certificate.pdf'),
-    'studentId' => 15
+    'FILES' => new CURLFile('transcript_2025.pdf'),
+    'studentNumber' => '2023-00123'
 ]);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 $response = curl_exec($ch);
@@ -362,182 +143,200 @@ $report = json_decode($response, true);`
             }
         ]
     },
+    // ── Reports ───────────────────────────────────────────────────────────────
     {
-        tag: 'Verify',
-        icon: 'pi pi-verified',
+        tag: 'Reports',
+        icon: 'pi pi-file',
         endpoints: [
             {
-                id: 'verify-info',
+                id: 'v1-reports-cid',
                 method: 'GET',
-                path: '/api/Verify/info/{cid}',
-                summary: 'Public report metadata',
-                description: 'Returns public metadata for a document by its CID. No authentication required. Used by the public verification portal.',
-                auth: false,
+                path: '/reports/{cid}',
+                summary: 'Get report by CID',
+                description: 'Returns the scan report for a document identified by its Lighthouse CID. Only returns reports belonging to your tenant. Requires the read:reports scope.',
+                auth: true,
                 params: [
-                    { name: 'cid', in: 'path', required: true, type: 'string', description: 'IPFS Content Identifier' }
+                    { name: 'cid', in: 'path', required: true, type: 'string', description: 'The Lighthouse IPFS Content Identifier returned when the document was uploaded.' }
                 ],
                 responseCodes: [
-                    { code: 200, description: 'Report metadata' },
-                    { code: 404, description: 'No report found for this CID' }
+                    { code: 200, description: 'Report metadata and scan summary' },
+                    { code: 401, description: 'Missing or invalid API key' },
+                    { code: 403, description: 'API key does not have the read:reports scope' },
+                    { code: 404, description: 'No report found for this CID in your tenant' }
                 ],
                 sampleResponse: `{
   "cid": "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
   "sha256": "e3b0c44298fc1c149afbf4c8996fb924...",
   "filename": "transcript_2025.pdf",
+  "size": 1048576,
   "mimeType": "application/pdf",
-  "fileSize": 1048576,
   "threatLevel": "SAFE",
-  "status": 2,
-  "createdAt": "2025-06-15T08:22:10Z",
-  "tenantName": "UP Open University"
+  "status": "complete",
+  "uploadedAt": "2025-06-15T08:22:10Z",
+  "verificationUrl": "/verify/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG"
 }`,
                 codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Verify/info/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG"`,
+                    curl: `curl -X GET "${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG" \\
+  -H "X-API-Key: your_api_key"`,
                     javascript: `const res = await fetch(
-  '${BASE_URL}/api/Verify/info/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+  '${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
+  { headers: { 'X-API-Key': 'your_api_key' } }
 );
-const info = await res.json();`,
+const report = await res.json();`,
                     python: `import requests
 
 resp = requests.get(
-    '${BASE_URL}/api/Verify/info/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+    '${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
+    headers={'X-API-Key': 'your_api_key'}
 )
-info = resp.json()`,
+report = resp.json()`,
                     php: `<?php
-$ch = curl_init('${BASE_URL}/api/Verify/info/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
+$ch = curl_init('${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
+curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 $response = curl_exec($ch);
 curl_close($ch);
-$info = json_decode($response, true);`
+$report = json_decode($response, true);`
                 }
             },
             {
-                id: 'verify-log',
+                id: 'v1-reports-download',
                 method: 'GET',
-                path: '/api/Verify/log/{cid}',
-                summary: 'Verification history',
-                description: 'Returns the verification log entries for a document. Each entry records a verification check including SHA-256 comparison and optional Filfox blockchain cross-reference.',
-                auth: false,
+                path: '/reports/{cid}/download',
+                summary: 'Download document by CID',
+                description: 'Proxy-decrypts and streams the original document from Lighthouse storage. The file is returned with its original filename and MIME type. Only documents belonging to your tenant can be downloaded. Requires the read:reports scope.',
+                auth: true,
                 params: [
-                    { name: 'cid', in: 'path', required: true, type: 'string', description: 'IPFS Content Identifier' }
+                    { name: 'cid', in: 'path', required: true, type: 'string', description: 'The Lighthouse IPFS Content Identifier.' }
                 ],
                 responseCodes: [
-                    { code: 200, description: 'Array of verification log entries' },
-                    { code: 404, description: 'No log found for this CID' }
+                    { code: 200, description: 'Raw file stream with original Content-Type and Content-Disposition headers' },
+                    { code: 401, description: 'Missing or invalid API key' },
+                    { code: 403, description: 'API key does not have the read:reports scope' },
+                    { code: 404, description: 'No report found for this CID in your tenant' },
+                    { code: 502, description: 'Lighthouse storage retrieval failed' }
                 ],
-                sampleResponse: `[
-  {
-    "id": 1,
-    "cid": "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
-    "sha256Checked": true,
-    "isMatch": true,
-    "filfoxRef": "bafy2bzace...",
-    "checkedAt": "2025-07-01T10:00:00Z",
-    "checkedBy": "public"
-  }
-]`,
+                sampleResponse: `/* Binary file stream — save directly to disk */`,
                 codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Verify/log/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG"`,
+                    curl: `curl -X GET "${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/download" \\
+  -H "X-API-Key: your_api_key" \\
+  -o transcript_2025.pdf`,
                     javascript: `const res = await fetch(
-  '${BASE_URL}/api/Verify/log/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+  '${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/download',
+  { headers: { 'X-API-Key': 'your_api_key' } }
 );
-const logs = await res.json();`,
+const blob = await res.blob();
+const url = URL.createObjectURL(blob);`,
                     python: `import requests
 
 resp = requests.get(
-    '${BASE_URL}/api/Verify/log/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+    '${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/download',
+    headers={'X-API-Key': 'your_api_key'},
+    stream=True
 )
-logs = resp.json()`,
+with open('transcript_2025.pdf', 'wb') as f:
+    for chunk in resp.iter_content(chunk_size=8192):
+        f.write(chunk)`,
                     php: `<?php
-$ch = curl_init('${BASE_URL}/api/Verify/log/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
+$ch = curl_init('${BASE_URL}/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/download');
+curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-$response = curl_exec($ch);
+$file = curl_exec($ch);
 curl_close($ch);
-$logs = json_decode($response, true);`
+file_put_contents('transcript_2025.pdf', $file);`
                 }
             },
             {
-                id: 'verify-deals',
+                id: 'v1-storage-status',
                 method: 'GET',
-                path: '/api/Verify/deals/{cid}',
-                summary: 'Lighthouse deal status',
-                description: 'Returns the Lighthouse/Filecoin storage deal status for the document. Shows pinning and replication information from the decentralized storage network.',
-                auth: false,
+                path: '/storage/{cid}/status',
+                summary: 'IPFS storage status',
+                description: 'Returns the Lighthouse/IPFS pinning status for a document. Use this to confirm a document is fully pinned and accessible on the decentralized storage network. Requires the read:reports scope.',
+                auth: true,
                 params: [
-                    { name: 'cid', in: 'path', required: true, type: 'string', description: 'IPFS Content Identifier' }
+                    { name: 'cid', in: 'path', required: true, type: 'string', description: 'The Lighthouse IPFS Content Identifier.' }
                 ],
                 responseCodes: [
-                    { code: 200, description: 'Deal status object' },
-                    { code: 404, description: 'No deals found for this CID' }
+                    { code: 200, description: 'Storage status object' },
+                    { code: 401, description: 'Missing or invalid API key' },
+                    { code: 403, description: 'API key does not have the read:reports scope' },
+                    { code: 404, description: 'No report found for this CID in your tenant' }
                 ],
                 sampleResponse: `{
   "cid": "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
   "status": "pinned",
-  "dealId": "12345",
-  "miner": "f01234",
+  "accessible": true,
   "size": 1048576,
-  "createdAt": "2025-06-15T08:22:50Z"
+  "pinnedAt": "2025-06-15T08:22:50Z"
 }`,
                 codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Verify/deals/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG"`,
+                    curl: `curl -X GET "${BASE_URL}/storage/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/status" \\
+  -H "X-API-Key: your_api_key"`,
                     javascript: `const res = await fetch(
-  '${BASE_URL}/api/Verify/deals/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+  '${BASE_URL}/storage/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/status',
+  { headers: { 'X-API-Key': 'your_api_key' } }
 );
-const deals = await res.json();`,
+const status = await res.json();`,
                     python: `import requests
 
 resp = requests.get(
-    '${BASE_URL}/api/Verify/deals/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
+    '${BASE_URL}/storage/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/status',
+    headers={'X-API-Key': 'your_api_key'}
 )
-deals = resp.json()`,
+status = resp.json()`,
                     php: `<?php
-$ch = curl_init('${BASE_URL}/api/Verify/deals/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
+$ch = curl_init('${BASE_URL}/storage/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/status');
+curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 $response = curl_exec($ch);
 curl_close($ch);
-$deals = json_decode($response, true);`
+$status = json_decode($response, true);`
                 }
-            },
+            }
+        ]
+    },
+    // ── Verify ────────────────────────────────────────────────────────────────
+    {
+        tag: 'Verify',
+        icon: 'pi pi-verified',
+        endpoints: [
             {
-                id: 'verify-check',
+                id: 'v1-verify',
                 method: 'GET',
-                path: '/api/Verify/check/{cid}',
-                summary: 'Live SHA-256 verification',
-                description: 'Performs a live integrity check by re-downloading the document from Lighthouse, computing its SHA-256 hash, and comparing it against the stored hash. Requires authentication.',
-                auth: true,
+                path: '/verify',
+                summary: 'Verify a document by CID',
+                description: 'Public endpoint — no API key required. Confirms whether a document CID exists in the platform and returns its verification status, SHA-256 hash, and threat level. Useful for embedding verification checks in external systems.',
+                auth: false,
                 params: [
-                    { name: 'cid', in: 'path', required: true, type: 'string', description: 'IPFS Content Identifier' }
+                    { name: 'cid', in: 'query', required: true, type: 'string', description: 'The Lighthouse IPFS Content Identifier to verify.' }
                 ],
                 responseCodes: [
-                    { code: 200, description: 'Verification result with match status' },
-                    { code: 401, description: 'Missing or invalid credentials' },
-                    { code: 404, description: 'No report found for this CID' }
+                    { code: 200, description: 'Verification result — verified: true means the document is on record and fully processed' },
+                    { code: 400, description: 'cid query parameter is missing' }
                 ],
                 sampleResponse: `{
+  "verified": true,
   "cid": "QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG",
-  "storedHash": "e3b0c44298fc1c149afbf4c8996fb924...",
-  "computedHash": "e3b0c44298fc1c149afbf4c8996fb924...",
-  "isMatch": true,
-  "verifiedAt": "2025-07-10T14:30:00Z"
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb924...",
+  "threatLevel": "SAFE",
+  "uploadedAt": "2025-06-15T08:22:10Z"
 }`,
                 codeExamples: {
-                    curl: `curl -X GET "${BASE_URL}/api/Verify/check/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG" \\
-  -H "X-API-Key: your_api_key"`,
+                    curl: `curl -X GET "${BASE_URL}/verify?cid=QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG"`,
                     javascript: `const res = await fetch(
-  '${BASE_URL}/api/Verify/check/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
-  { headers: { 'X-API-Key': 'your_api_key' } }
+  '${BASE_URL}/verify?cid=QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'
 );
 const result = await res.json();`,
                     python: `import requests
 
 resp = requests.get(
-    '${BASE_URL}/api/Verify/check/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG',
-    headers={'X-API-Key': 'your_api_key'}
+    '${BASE_URL}/verify',
+    params={'cid': 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG'}
 )
 result = resp.json()`,
                     php: `<?php
-$ch = curl_init('${BASE_URL}/api/Verify/check/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG');
-curl_setopt($ch, CURLOPT_HTTPHEADER, ['X-API-Key: your_api_key']);
+$cid = 'QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG';
+$ch = curl_init('${BASE_URL}/verify?cid=' . urlencode($cid));
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 $response = curl_exec($ch);
 curl_close($ch);

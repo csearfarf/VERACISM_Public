@@ -24,8 +24,8 @@ import { RippleModule } from 'primeng/ripple';
                     </p>
                     <div class="flex gap-4 mt-8 flex-wrap">
                         <button pButton pRipple [rounded]="true" type="button" label="Login" routerLink="/login" class="text-xl! px-4!"></button>
-                        <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="Verify Document" icon="pi pi-shield" routerLink="/verify" class="text-xl! px-4!"></button>
-                        <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="API Documentation" routerLink="/docs" class="text-xl! px-4!"></button>
+                        <!-- <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="Verify Document" icon="pi pi-shield" routerLink="/verify" class="text-xl! px-4!"></button>
+                        <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="API Documentation" routerLink="/docs" class="text-xl! px-4!"></button> -->
                     </div>
                 </div>
                 <div class="flex justify-center md:justify-end">

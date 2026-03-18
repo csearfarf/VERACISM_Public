@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Cryptography;
+using System.Text.Json;
 using VERACISMAPI.Models;
 using VERACISMAPI.Services;
 
@@ -18,17 +20,38 @@ public class V1Controller : ControllerBase
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly LighthouseConfig _lighthouseConfig;
     private readonly ILogger<V1Controller> _logger;
+    private readonly ClamConfig _clamConfig;
+    private readonly IPdfAnalyzerService _pdfAnalyzer;
+    private readonly IYaraService _yaraService;
+    private readonly IStudentRepository _studentRepo;
+    private readonly IScanResultRepository _scanResultRepo;
+    private readonly ILighthouseStorageService _lighthouseStorage;
+    private readonly IAuditRepository _auditRepo;
 
     public V1Controller(
         IReportRepository reportRepo,
         IHttpClientFactory httpClientFactory,
         LighthouseConfig lighthouseConfig,
-        ILogger<V1Controller> logger)
+        ILogger<V1Controller> logger,
+        ClamConfig clamConfig,
+        IPdfAnalyzerService pdfAnalyzer,
+        IYaraService yaraService,
+        IStudentRepository studentRepo,
+        IScanResultRepository scanResultRepo,
+        ILighthouseStorageService lighthouseStorage,
+        IAuditRepository auditRepo)
     {
         _reportRepo = reportRepo;
         _httpClientFactory = httpClientFactory;
         _lighthouseConfig = lighthouseConfig;
         _logger = logger;
+        _clamConfig = clamConfig;
+        _pdfAnalyzer = pdfAnalyzer;
+        _yaraService = yaraService;
+        _studentRepo = studentRepo;
+        _scanResultRepo = scanResultRepo;
+        _lighthouseStorage = lighthouseStorage;
+        _auditRepo = auditRepo;
     }
 
     private int CallerTenantId =>
@@ -148,6 +171,209 @@ public class V1Controller : ControllerBase
             _logger.LogError(ex, "V1 DownloadByCid error for CID {Cid}", cid);
             return StatusCode(500, new { error = "Failed to retrieve file" });
         }
+    }
+
+    /// <summary>Scan and store uploaded documents. Requires write:reports scope.</summary>
+    [HttpPost("scan-upload")]
+    [RequestSizeLimit(209_715_200)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 209_715_200)]
+    public async Task<IActionResult> ScanUpload(
+        [FromForm(Name = "FILES")] List<IFormFile> files,
+        [FromForm] string? studentNumber,
+        CancellationToken ct)
+    {
+        if (!HasScope("write:reports"))
+            return Forbid();
+
+        if (files is null || files.Count == 0)
+            return BadRequest(new { error = "no files" });
+
+        var tenantId = CallerTenantId;
+        if (tenantId == 0)
+            return Unauthorized(new { error = "tenant_id not found in API key claims" });
+
+        var actorUpn = User.FindFirst("sub")?.Value ?? "apiclient";
+
+        // Lookup student if provided
+        Student? student = null;
+        if (!string.IsNullOrWhiteSpace(studentNumber))
+        {
+            student = await _studentRepo.GetByStudentNumberAsync(tenantId, studentNumber);
+            if (student == null)
+                return BadRequest(new { error = "student_not_found", studentNumber });
+        }
+
+        var results = new List<object>(files.Count);
+        var tempFiles = new List<string>();
+
+        try
+        {
+            foreach (var f in files)
+            {
+                if (f.Length == 0 || f.Length > _clamConfig.MaxFileBytes)
+                {
+                    results.Add(new { file = f.FileName, ok = false, reason = "invalid_size" });
+                    continue;
+                }
+
+                var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{f.FileName}");
+                tempFiles.Add(tempPath);
+
+                using (var targetFs = System.IO.File.Create(tempPath))
+                using (var src = f.OpenReadStream())
+                    await src.CopyToAsync(targetFs, ct);
+
+                byte[] sha256Hash;
+                using (var sha256 = SHA256.Create())
+                using (var fsForHash = System.IO.File.OpenRead(tempPath))
+                    sha256Hash = sha256.ComputeHash(fsForHash);
+
+                // ClamAV scan
+                using var clamStream = System.IO.File.OpenRead(tempPath);
+                var clamResult = await ClamClient.ScanPathAsync(clamStream, f.FileName, _clamConfig, ct);
+
+                // YARA scan
+                YaraScanResult? yaraResult = null;
+                try { yaraResult = await _yaraService.ScanFileAsync(tempPath, ct); }
+                catch (Exception ex) { _logger.LogError(ex, "YARA scan error: {FileName}", f.FileName); }
+
+                // PDF phishing analysis
+                PdfAnalysisResult? pdfAnalysis = null;
+                if (Path.GetExtension(f.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(tempPath); }
+                    catch (Exception ex) { _logger.LogError(ex, "PDF analysis error: {FileName}", f.FileName); }
+                }
+
+                var threatLevel = DetermineThreatLevelV1(clamResult.Infected, yaraResult, pdfAnalysis);
+
+                var report = await _reportRepo.CreateAsync(new CreateReportRequest
+                {
+                    TenantId = tenantId,
+                    StudentId = student?.StudentId,
+                    SourceSystem = "API_V1",
+                    Filename = f.FileName,
+                    MimeType = f.ContentType ?? "application/octet-stream",
+                    ByteSize = f.Length,
+                    Sha256 = sha256Hash,
+                    Status = 1,
+                    CreatedBy = Guid.Empty  // API key clients have no user GUID
+                });
+
+                await _scanResultRepo.CreateAsync(new CreateScanResultRequest
+                {
+                    ReportId = report.ReportId,
+                    Engine = "clamav",
+                    Result = clamResult.Infected ? "infected" : "clean",
+                    RuleName = clamResult.Signature,
+                    Details = clamResult.Raw
+                });
+
+                if (yaraResult != null)
+                {
+                    await _scanResultRepo.CreateAsync(new CreateScanResultRequest
+                    {
+                        ReportId = report.ReportId,
+                        Engine = "yara",
+                        Result = yaraResult.IsMatch ? "suspicious" : "clean",
+                        RuleName = yaraResult.Matches.FirstOrDefault()?.RuleName,
+                        Details = JsonSerializer.Serialize(new
+                        {
+                            matches = yaraResult.Matches.Select(m => new { m.RuleName, m.Severity, m.Category, m.Description }),
+                            rawOutput = yaraResult.RawOutput
+                        })
+                    });
+                }
+
+                if (pdfAnalysis != null)
+                {
+                    await _scanResultRepo.CreateAsync(new CreateScanResultRequest
+                    {
+                        ReportId = report.ReportId,
+                        Engine = "pdf_analyzer",
+                        Result = pdfAnalysis.IsSuspicious ? "suspicious" : "clean",
+                        Details = JsonSerializer.Serialize(new
+                        {
+                            pdfAnalysis.RiskScore,
+                            pdfAnalysis.SuspiciousIndicators,
+                            pdfAnalysis.ExtractedUrls,
+                            pdfAnalysis.SuspiciousKeywords
+                        })
+                    });
+                }
+
+                string? lighthouseCid = null;
+                if ((threatLevel == "SAFE" || threatLevel == "LOW") && yaraResult?.IsMatch != true)
+                {
+                    try
+                    {
+                        using var uploadStream = System.IO.File.OpenRead(tempPath);
+                        var uploadResponse = await _lighthouseStorage.UploadFileAsync(uploadStream, f.FileName, ct);
+                        lighthouseCid = uploadResponse.Hash;
+                        await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Lighthouse upload error: {FileName}", f.FileName);
+                    }
+                }
+
+                await _reportRepo.FinalizeAsync(report.ReportId);
+
+                _ = _auditRepo.LogAsync(new CreateAuditEventRequest
+                {
+                    TenantId = tenantId,
+                    ActorUpn = actorUpn,
+                    Action = "document.uploaded",
+                    EntityType = "Report",
+                    EntityId = report.ReportId,
+                    MetaJson = JsonSerializer.Serialize(new { filename = f.FileName, threatLevel, cid = lighthouseCid, source = "api_v1" })
+                });
+
+                results.Add(new
+                {
+                    file = f.FileName,
+                    reportId = report.ReportId,
+                    studentId = student?.StudentId,
+                    clamav = new { infected = clamResult.Infected, signature = clamResult.Signature },
+                    yara = yaraResult != null ? new
+                    {
+                        isMatch = yaraResult.IsMatch,
+                        matches = yaraResult.Matches.Select(m => new { ruleName = m.RuleName, severity = m.Severity, category = m.Category })
+                    } : null,
+                    pdfAnalysis = pdfAnalysis != null ? new
+                    {
+                        isSuspicious = pdfAnalysis.IsSuspicious,
+                        riskScore = pdfAnalysis.RiskScore
+                    } : null,
+                    threatLevel,
+                    lighthouse = new { uploaded = lighthouseCid != null, cid = lighthouseCid },
+                    sha256 = Convert.ToHexString(sha256Hash),
+                    verificationUrl = lighthouseCid != null ? $"/verify/{lighthouseCid}" : null
+                });
+            }
+
+            return Ok(new { requestId = Guid.NewGuid().ToString("n"), tenantId, results });
+        }
+        finally
+        {
+            foreach (var tempFile in tempFiles)
+            {
+                try { if (System.IO.File.Exists(tempFile)) System.IO.File.Delete(tempFile); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Failed to delete temp file: {TempFile}", tempFile); }
+            }
+        }
+    }
+
+    private static string DetermineThreatLevelV1(bool clamInfected, YaraScanResult? yaraResult, PdfAnalysisResult? pdfAnalysis)
+    {
+        if (clamInfected) return "CRITICAL";
+        if (yaraResult?.Matches.Any(m => m.Severity == "CRITICAL") == true) return "CRITICAL";
+        if (yaraResult?.Matches.Any(m => m.Severity == "HIGH") == true || pdfAnalysis?.RiskScore >= 75) return "HIGH";
+        if (yaraResult?.Matches.Any(m => m.Severity == "MEDIUM") == true || pdfAnalysis?.RiskScore >= 50) return "MEDIUM";
+        if (yaraResult?.IsMatch == true) return "LOW";
+        if (pdfAnalysis?.RiskScore >= 30) return "LOW";
+        return "SAFE";
     }
 
     /// <summary>Check IPFS storage status for a CID. Requires read:reports scope.</summary>
