@@ -1,7 +1,8 @@
 import { Component, OnInit, OnDestroy, inject, signal, computed } from '@angular/core';
+import QRCode from 'qrcode';
 import { CommonModule, DatePipe } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { HttpClient } from '@angular/common/http';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { TableModule } from 'primeng/table';
@@ -13,11 +14,16 @@ import { RippleModule } from 'primeng/ripple';
 import { DividerModule } from 'primeng/divider';
 import { MessageService } from 'primeng/api';
 import { AuthService as Auth0Service } from '@auth0/auth0-angular';
-import QRCode from 'qrcode';
 import { take } from 'rxjs/operators';
 
 import { FileService, VerificationLogEntry } from '../../services/file.service';
 import { Auth0AuthService } from '../../services/auth0-auth.service';
+import { environment } from '../../../environments/environment';
+
+export interface LighthouseDeal {
+    DealID: number;
+    Provider: number;
+}
 
 @Component({
     selector: 'app-verify-page',
@@ -44,7 +50,7 @@ export class VerifyPage implements OnInit, OnDestroy {
     private fileService = inject(FileService);
     private authService = inject(Auth0AuthService);
     private auth0 = inject(Auth0Service);
-    private sanitizer = inject(DomSanitizer);
+    private http = inject(HttpClient);
     private messageService = inject(MessageService);
 
     // Core state
@@ -52,7 +58,6 @@ export class VerifyPage implements OnInit, OnDestroy {
     loading = signal<boolean>(true);
     errorMessage = signal<string>('');
     verificationLogs = signal<VerificationLogEntry[]>([]);
-    qrCodeDataUrl = signal<string>('');
     isAuthenticated = signal<boolean>(false);
 
     // canVerify: null = still loading, true = can verify, false = no access
@@ -66,11 +71,13 @@ export class VerifyPage implements OnInit, OnDestroy {
     checkResult = signal<any>(null);
     isChecking = signal<boolean>(false);
 
-    // Preview state
-    previewBlobUrl = signal<string>('');
-    previewContentType = signal<string>('');
-    viewLoading = signal<boolean>(false);
-    downloadLoading = signal<boolean>(false);
+    // QR code
+    qrCodeDataUrl = signal<string>('');
+
+    // Lighthouse deal status
+    lighthouseDeals = signal<LighthouseDeal[]>([]);
+    lighthouseDealsLoading = signal<boolean>(false);
+    lighthouseDealsLoaded = signal<boolean>(false);
 
     // ── Computed ────────────────────────────────────────────────────
 
@@ -153,40 +160,12 @@ export class VerifyPage implements OnInit, OnDestroy {
         }
     });
 
-    /** Filfox status message */
-    filfoxMessage = computed(() => {
-        const check = this.checkResult();
-        if (!check) {
-            const log = this.latestLog();
-            if (!log) return null;
-            return log.filfoxRef ? null : 'Deal storage CID push to miners in progress.';
-        }
-        if (check.filfoxIndexed && check.filfoxRef) return null;
-        if (check.found || check.inLighthouse) return 'Deal storage CID push to miners in progress.';
-        return null;
-    });
-
-    filfoxUrl = computed(() => {
-        const check = this.checkResult();
-        if (check?.filfoxRef) return check.filfoxRef;
-        return this.latestLog()?.filfoxRef ?? null;
-    });
-
     sha256Display = computed(() => {
         const check = this.checkResult();
         if (check?.storedSha256) return check.storedSha256;
         if (check?.computedSha256) return check.computedSha256;
         return this.latestLog()?.sha256Checked ?? null;
     });
-
-    previewIsPdf = computed(() => this.previewContentType() === 'application/pdf');
-    previewIsImage = computed(() => this.previewContentType().startsWith('image/'));
-
-    safeBlobUrl(): SafeResourceUrl | null {
-        const url = this.previewBlobUrl();
-        if (!url) return null;
-        return this.sanitizer.bypassSecurityTrustResourceUrl(url);
-    }
 
     formatBytes(bytes: number): string {
         if (!bytes || bytes === 0) return '0 B';
@@ -216,6 +195,7 @@ export class VerifyPage implements OnInit, OnDestroy {
             if (cidParam) {
                 this.loadVerificationLog();
                 this.loadReportInfo();
+                this.loadLighthouseDeals();
                 this.generateQRCode();
             } else {
                 this.loading.set(false);
@@ -235,7 +215,6 @@ export class VerifyPage implements OnInit, OnDestroy {
     }
 
     ngOnDestroy(): void {
-        this.revokePreviewUrl();
     }
 
     // ── Data loaders ────────────────────────────────────────────────
@@ -313,17 +292,32 @@ export class VerifyPage implements OnInit, OnDestroy {
 
     async generateQRCode(): Promise<void> {
         try {
-            // Encode the full verification page URL so QR codes work on mobile
             const verifyUrl = `${window.location.origin}/verify/${this.cid()}`;
             const dataUrl = await QRCode.toDataURL(verifyUrl, {
-                width: 220,
-                margin: 1,
+                width: 200, margin: 1,
                 color: { dark: '#000000', light: '#FFFFFF' }
             });
             this.qrCodeDataUrl.set(dataUrl);
         } catch (err) {
             console.error('Error generating QR code:', err);
         }
+    }
+
+    loadLighthouseDeals(): void {
+        this.lighthouseDealsLoading.set(true);
+        const url = `${environment.apiUrl}/Verify/deals/${encodeURIComponent(this.cid())}`;
+        this.http.get<LighthouseDeal[]>(url).subscribe({
+            next: (deals) => {
+                this.lighthouseDeals.set(deals || []);
+                this.lighthouseDealsLoaded.set(true);
+                this.lighthouseDealsLoading.set(false);
+            },
+            error: () => {
+                this.lighthouseDeals.set([]);
+                this.lighthouseDealsLoaded.set(true);
+                this.lighthouseDealsLoading.set(false);
+            }
+        });
     }
 
     async copyCid(): Promise<void> {
@@ -335,75 +329,4 @@ export class VerifyPage implements OnInit, OnDestroy {
         }
     }
 
-    handleViewDocument(): void {
-        if (!this.isAuthenticated()) {
-            this.authService.login();
-            return;
-        }
-
-        this.viewLoading.set(true);
-        this.revokePreviewUrl();
-
-        const filename = this.reportInfo()?.filename;
-        this.fileService.viewDocument(this.cid(), filename).subscribe({
-            next: (response) => {
-                const blob = response.body;
-                if (blob) {
-                    this.previewContentType.set(blob.type || 'application/octet-stream');
-                    this.previewBlobUrl.set(URL.createObjectURL(blob));
-                }
-                this.viewLoading.set(false);
-            },
-            error: (err) => {
-                this.messageService.add({
-                    severity: 'error', summary: 'Error',
-                    detail: err.error?.error || 'Failed to load document preview', life: 5000
-                });
-                this.viewLoading.set(false);
-            }
-        });
-    }
-
-    handleDownload(): void {
-        if (!this.isAuthenticated()) {
-            this.authService.login();
-            return;
-        }
-
-        this.downloadLoading.set(true);
-        const filename = this.reportInfo()?.filename ?? this.cid();
-
-        this.fileService.downloadEncryptedFile(this.cid(), filename).subscribe({
-            next: (blob) => {
-                const downloadUrl = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = downloadUrl;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(downloadUrl);
-                this.messageService.add({ severity: 'success', summary: 'Download Started', detail: 'File download initiated', life: 3000 });
-                this.downloadLoading.set(false);
-            },
-            error: (err) => {
-                this.messageService.add({
-                    severity: 'error', summary: 'Download Failed',
-                    detail: err.error?.error || 'Failed to download file', life: 5000
-                });
-                this.downloadLoading.set(false);
-            }
-        });
-    }
-
-    closePreview(): void {
-        this.revokePreviewUrl();
-        this.previewBlobUrl.set('');
-        this.previewContentType.set('');
-    }
-
-    private revokePreviewUrl(): void {
-        const url = this.previewBlobUrl();
-        if (url) URL.revokeObjectURL(url);
-    }
 }

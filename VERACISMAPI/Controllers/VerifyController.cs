@@ -340,6 +340,30 @@ public class VerifyController : ControllerBase
         });
     }
 
+    /// <summary>Proxy Lighthouse deal status to avoid browser CORS restrictions — public, no auth required</summary>
+    [HttpGet("deals/{cid}")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetDealStatus([FromRoute] string cid, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(cid))
+            return BadRequest(new { error = "CID is required" });
+
+        try
+        {
+            var httpClient = _httpClientFactory.CreateClient();
+            var url = $"https://api.lighthouse.storage/api/lighthouse/deal_status?cid={Uri.EscapeDataString(cid)}";
+            var response = await httpClient.GetAsync(url, ct);
+            var content = await response.Content.ReadAsStringAsync(ct);
+            return Content(content, "application/json");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to fetch Lighthouse deal status for CID={Cid}", cid);
+            return Content("[]", "application/json");
+        }
+    }
+
     /// <summary>Get verification log for a CID — public, no auth required</summary>
     [HttpGet("log/{cid}")]
     [AllowAnonymous]

@@ -24,6 +24,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         '/api/verify/log/',
         '/api/Verify/info/',
         '/api/verify/info/',
+        '/api/Verify/deals/',
+        '/api/verify/deals/',
     ];
 
     // Check if this is a public endpoint
