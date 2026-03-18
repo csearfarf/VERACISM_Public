@@ -135,7 +135,7 @@ import { Auth0AuthService } from '../../services/auth0-auth.service';
                             </button>
 
                             <!-- Hidden divider (kept for future use) -->
-                            <div class="flex items-center gap-3 mb-4 d-none">
+                            <div class="hidden flex items-center gap-3 mb-4">
                                 <div class="flex-1 border-t border-surface-200 dark:border-surface-700"></div>
                                 <span class="text-muted-color text-sm">OR</span>
                                 <div class="flex-1 border-t border-surface-200 dark:border-surface-700"></div>
