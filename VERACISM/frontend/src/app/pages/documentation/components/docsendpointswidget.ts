@@ -164,7 +164,7 @@ export class DocsEndpointsWidget {
     javascriptExample = `const formData = new FormData();
 formData.append('file', fileInput.files[0]);
 
-const response = await fetch('https://api.veracism.io/v1/reports', {
+const response = await fetch('https://sb-api.ismanila.org/Veracism/api/v1//reports', {
   method: 'POST',
   headers: { 'X-API-Key': 'your-api-key' },
   body: formData
@@ -177,7 +177,7 @@ console.log('CID:', data.cid);`;
 
 with open('document.pdf', 'rb') as f:
     response = requests.post(
-        'https://api.veracism.io/v1/reports',
+        'https://sb-api.ismanila.org/Veracism/api/v1//reports',
         headers={'X-API-Key': 'your-api-key'},
         files={'file': f}
     )
@@ -196,7 +196,7 @@ content.Add(new ByteArrayContent(
 ), "file", "document.pdf");
 
 var response = await client.PostAsync(
-    "https://api.veracism.io/v1/reports",
+    "https://sb-api.ismanila.org/Veracism/api/v1//reports",
     content
 );`;
 
@@ -212,7 +212,7 @@ var response = await client.PostAsync(
   "ipfsStatus": "pinned"
 }`;
 
-    getReportExample = `GET https://api.veracism.io/v1/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG
+    getReportExample = `GET https://sb-api.ismanila.org/Veracism/api/v1//reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG
 X-API-Key: your-api-key`;
 
     getReportResponse = `{
@@ -226,7 +226,7 @@ X-API-Key: your-api-key`;
   "verificationUrl": "https://verify.veracism.io/QmYwAPJ..."
 }`;
 
-    verifyExample = `GET https://api.veracism.io/v1/verify?cid=QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG
+    verifyExample = `GET https://sb-api.ismanila.org/Veracism/api/v1//verify?cid=QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG
 X-API-Key: your-api-key`;
 
     verifyResponse = `{
@@ -237,14 +237,14 @@ X-API-Key: your-api-key`;
   "uploadedAt": "2025-01-22T10:30:45Z"
 }`;
 
-    downloadExample = `GET https://api.veracism.io/v1/reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/download
+    downloadExample = `GET https://sb-api.ismanila.org/Veracism/api/v1//reports/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/download
 X-API-Key: your-api-key`;
 
     downloadResponse = `Content-Type: application/pdf
 Content-Disposition: attachment; filename="document.pdf"
 X-Content-SHA256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`;
 
-    storageExample = `GET https://api.veracism.io/v1/storage/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/status
+    storageExample = `GET https://sb-api.ismanila.org/Veracism/api/v1//storage/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWnPbdG/status
 X-API-Key: your-api-key`;
 
     storageResponse = `{

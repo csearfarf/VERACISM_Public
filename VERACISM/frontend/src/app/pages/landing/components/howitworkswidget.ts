@@ -6,72 +6,85 @@ import { CommonModule } from '@angular/common';
     standalone: true,
     imports: [CommonModule],
     template: `
-        <div class="py-12 px-6 lg:px-20 mx-0 lg: bg-surface-50 dark:bg-surface-900">
-            <div class="text-center mb-12">
-                <h2 class="text-4xl font-bold text-surface-900 dark:text-surface-0 mb-4">
+        <div class="py-20 px-6 lg:px-24 bg-white">
+            <div class="text-center mb-16">
+                <span class="text-sm font-semibold uppercase tracking-widest mb-4 block text-primary">Simple Process</span>
+                <h2 class="text-4xl lg:text-5xl font-bold mb-4" style="color: #0f1b2d;">
                     How It Works
                 </h2>
-                <p class="text-xl text-muted-color">
+                <p class="text-lg" style="color: #64748b;">
                     Three simple steps to secure and verify your files
                 </p>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <!-- Step 1: Scan -->
-                <div class="text-center">
-                    <div class="relative mb-6">
-                        <div class="flex items-center justify-center bg-blue-500 text-white mx-auto border-round-3xl" style="width: 6rem; height: 6rem;">
-                            <i class="pi pi-search text-2xl!"></i>
-                        </div>
-                        <div class="absolute top-0 right-0 bg-blue-600 text-white border-circle flex items-center justify-center font-bold" style="width: 2rem; height: 2rem;">
-                            1
-                        </div>
-                    </div>
-                    <h3 class="text-2xl font-semibold text-surface-900 dark:text-surface-0 mb-3">
-                        Scan
-                    </h3>
-                    <p class="text-surface-600 dark:text-surface-300">
-                        Upload your file and it's automatically scanned with YARA rules and ClamAV antivirus. 
-                        Malware and suspicious patterns are detected instantly.
-                    </p>
-                </div>
+            <div class="max-w-screen-xl mx-auto relative">
+                <!-- Connector line (desktop only) -->
+                <div class="hidden lg:block absolute top-12 left-1/6 right-1/6 h-0.5"
+                     style="background: linear-gradient(90deg, #3b82f6, #22c55e, #a855f7);"></div>
 
-                <!-- Step 2: Store -->
-                <div class="text-center">
-                    <div class="relative mb-6">
-                        <div class="flex items-center justify-center bg-green-500 text-white mx-auto border-round-3xl" style="width: 6rem; height: 6rem;">
-                            <i class="pi pi-cloud-upload text-3xl!"></i>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-12 lg:gap-8">
+                    <!-- Step 1: Scan -->
+                    <div class="text-center relative">
+                        <div class="relative inline-block mb-8">
+                            <div class="flex items-center justify-center mx-auto rounded-2xl"
+                                 style="width: 8rem; height: 8rem; background: linear-gradient(135deg, #3b82f6, #2563eb); box-shadow: 0 8px 32px rgba(59, 130, 246, 0.3);">
+                                <i class="pi pi-search text-white" style="font-size: 2rem;"></i>
+                            </div>
+                            <div class="absolute -top-2 -right-2 flex items-center justify-center font-bold text-white text-sm rounded-full"
+                                 style="width: 2rem; height: 2rem; background: #1e40af;">
+                                1
+                            </div>
                         </div>
-                        <div class="absolute top-0 right-0 bg-green-600 text-white border-circle flex items-center justify-center font-bold" style="width: 2rem; height: 2rem;">
-                            2
-                        </div>
+                        <h3 class="text-2xl font-bold mb-4" style="color: #0f1b2d;">
+                            Scan
+                        </h3>
+                        <p class="text-base leading-relaxed max-w-xs mx-auto" style="color: #64748b;">
+                            Upload your file and it's automatically scanned with YARA rules and ClamAV antivirus.
+                            Malware and suspicious patterns are detected instantly.
+                        </p>
                     </div>
-                    <h3 class="text-2xl font-semibold text-surface-900 dark:text-surface-0 mb-3">
-                        Store
-                    </h3>
-                    <p class="text-surface-600 dark:text-surface-300">
-                        Clean files are stored on IPFS with immutable content addressing. 
-                        Your file receives a unique Content ID (CID) that proves its authenticity.
-                    </p>
-                </div>
 
-                <!-- Step 3: Verify -->
-                <div class="text-center">
-                    <div class="relative mb-6">
-                        <div class="flex items-center justify-center bg-purple-500 text-white mx-auto border-round-3xl" style="width: 6rem; height: 6rem;">
-                            <i class="pi pi-check-circle text-2xl!"></i>
+                    <!-- Step 2: Store -->
+                    <div class="text-center relative">
+                        <div class="relative inline-block mb-8">
+                            <div class="flex items-center justify-center mx-auto rounded-2xl"
+                                 style="width: 8rem; height: 8rem; background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);">
+                                <i class="pi pi-cloud-upload text-white" style="font-size: 2rem;"></i>
+                            </div>
+                            <div class="absolute -top-2 -right-2 flex items-center justify-center font-bold text-white text-sm rounded-full"
+                                 style="width: 2rem; height: 2rem; background: #15803d;">
+                                2
+                            </div>
                         </div>
-                        <div class="absolute top-0 right-0 bg-purple-600 text-white border-circle flex items-center justify-center font-bold" style="width: 2rem; height: 2rem;">
-                            3
-                        </div>
+                        <h3 class="text-2xl font-bold mb-4" style="color: #0f1b2d;">
+                            Store
+                        </h3>
+                        <p class="text-base leading-relaxed max-w-xs mx-auto" style="color: #64748b;">
+                            Clean files are stored on IPFS with immutable content addressing.
+                            Your file receives a unique Content ID (CID) that proves its authenticity.
+                        </p>
                     </div>
-                    <h3 class="text-2xl font-semibold text-surface-900 dark:text-surface-0 mb-3">
-                        Verify
-                    </h3>
-                    <p class="text-surface-600 dark:text-surface-300">
-                        Anyone can verify the file's authenticity using the CID. 
-                        Access scan reports, download files, and share verification links or QR codes.
-                    </p>
+
+                    <!-- Step 3: Verify -->
+                    <div class="text-center relative">
+                        <div class="relative inline-block mb-8">
+                            <div class="flex items-center justify-center mx-auto rounded-2xl"
+                                 style="width: 8rem; height: 8rem; background: linear-gradient(135deg, #a855f7, #9333ea); box-shadow: 0 8px 32px rgba(168, 85, 247, 0.3);">
+                                <i class="pi pi-check-circle text-white" style="font-size: 2rem;"></i>
+                            </div>
+                            <div class="absolute -top-2 -right-2 flex items-center justify-center font-bold text-white text-sm rounded-full"
+                                 style="width: 2rem; height: 2rem; background: #7e22ce;">
+                                3
+                            </div>
+                        </div>
+                        <h3 class="text-2xl font-bold mb-4" style="color: #0f1b2d;">
+                            Verify
+                        </h3>
+                        <p class="text-base leading-relaxed max-w-xs mx-auto" style="color: #64748b;">
+                            Anyone can verify the file's authenticity using the CID.
+                            Access scan reports, download files, and share verification links or QR codes.
+                        </p>
+                    </div>
                 </div>
             </div>
         </div>

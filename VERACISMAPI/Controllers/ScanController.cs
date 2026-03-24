@@ -365,9 +365,9 @@ namespace VERACISMAPI.Controllers
             });
           }
 
-          // Step 6: Upload to Lighthouse encrypted storage if clean or low threat
+          // Step 6: Upload to Lighthouse encrypted storage only if SAFE or LOW with no YARA matches
           string? lighthouseCid = null;
-          if (threatLevel == "SAFE" || threatLevel == "LOW")
+          if ((threatLevel == "SAFE" || threatLevel == "LOW") && yaraResult?.IsMatch != true)
           {
             try
             {
@@ -424,8 +424,8 @@ namespace VERACISMAPI.Controllers
           }
           else
           {
-            _log.LogWarning("File not uploaded to Lighthouse due to threat level: {FileName}, ThreatLevel: {ThreatLevel}",
-              f.FileName, threatLevel);
+            _log.LogWarning("File not uploaded to Lighthouse: {FileName}, ThreatLevel: {ThreatLevel}, YaraMatch: {YaraMatch}",
+              f.FileName, threatLevel, yaraResult?.IsMatch == true);
           }
 
           // Step 7: Finalize the report

@@ -24,7 +24,7 @@ import { TagModule } from 'primeng/tag';
                         Each tenant has isolated access to their own reports and files.
                     </p>
                     <p class="text-blue-800 dark:text-blue-200">
-                        Generate your access token at: <a href="http://localhost:4200/tenant/files" class="underline font-semibold">http://localhost:4200/tenant/files</a>
+                        Your API key is automatically generated when a Tenant Integrator user account is created by an administrator.
                     </p>
                 </div>
 
