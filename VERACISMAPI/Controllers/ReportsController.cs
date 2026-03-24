@@ -160,16 +160,19 @@ public class ReportsController : ControllerBase
                 }
             }
 
-            _logger.LogInformation("Getting reports for current user: {UserId} ({Email}), Page: {Page}, PageSize: {PageSize}",
-                user.Id, user.Email, page, pageSize);
+            if (!user.TenantId.HasValue)
+            {
+                return BadRequest(new { error = "User is not assigned to a tenant" });
+            }
 
-            var result = await _reportRepo.GetReportsByCreatedByAsync(user.Id, page, pageSize);
+            _logger.LogInformation("Getting all reports for tenant: {TenantId}, Page: {Page}, PageSize: {PageSize}",
+                user.TenantId, page, pageSize);
+
+            var result = await _reportRepo.GetReportsByTenantIdAsync(user.TenantId.Value, page, pageSize);
 
             return Ok(new
             {
-                userId = user.Id,
-                userEmail = user.Email,
-                userName = user.DisplayName,
+                tenantId = user.TenantId,
                 page,
                 pageSize,
                 totalCount = result.TotalCount,
@@ -179,7 +182,7 @@ public class ReportsController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error getting reports for current user");
+            _logger.LogError(ex, "Error getting reports for current user's tenant");
             return StatusCode(500, new { error = "Internal server error", details = ex.Message });
         }
     }
