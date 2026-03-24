@@ -50,7 +50,11 @@ public class ReportRepository : IReportRepository
         command.Parameters.AddWithValue("@Cid", (object?)request.Cid ?? DBNull.Value);
         command.Parameters.AddWithValue("@LighthouseTx", (object?)request.LighthouseTx ?? DBNull.Value);
         command.Parameters.AddWithValue("@Status", request.Status);
-        command.Parameters.AddWithValue("@CreatedBy", request.CreatedBy);  // Now Guid
+        // If CreatedBy is Guid.Empty (API clients), store NULL in DB to avoid FK violation
+        if (request.CreatedBy == Guid.Empty)
+            command.Parameters.AddWithValue("@CreatedBy", DBNull.Value);
+        else
+            command.Parameters.AddWithValue("@CreatedBy", request.CreatedBy);
         command.Parameters.AddWithValue("@CreatedAt", DateTime.UtcNow);
 
         using var reader = await command.ExecuteReaderAsync();
@@ -134,7 +138,7 @@ public class ReportRepository : IReportRepository
             Cid = reader.IsDBNull(reader.GetOrdinal("cid")) ? null : reader.GetString(reader.GetOrdinal("cid")),
             LighthouseTx = reader.IsDBNull(reader.GetOrdinal("lighthouse_tx")) ? null : reader.GetString(reader.GetOrdinal("lighthouse_tx")),
             Status = reader.GetByte(reader.GetOrdinal("status")),
-            CreatedBy = reader.GetGuid(reader.GetOrdinal("created_by")),  // Now Guid instead of GetInt64
+            CreatedBy = reader.IsDBNull(reader.GetOrdinal("created_by")) ? Guid.Empty : reader.GetGuid(reader.GetOrdinal("created_by")),  // Now Guid instead of GetInt64
             CreatedAt = reader.GetDateTime(reader.GetOrdinal("created_at")),
             FinalizedAt = reader.IsDBNull(reader.GetOrdinal("finalized_at")) ? null : reader.GetDateTime(reader.GetOrdinal("finalized_at"))
         };
@@ -285,7 +289,7 @@ public class ReportRepository : IReportRepository
                     StatusText = GetStatusText(reader.GetByte(reader.GetOrdinal("status"))),
                     CreatedAt = reader.GetDateTime(reader.GetOrdinal("created_at")),
                     FinalizedAt = reader.IsDBNull(reader.GetOrdinal("finalized_at")) ? null : reader.GetDateTime(reader.GetOrdinal("finalized_at")),
-                    CreatedBy = reader.GetGuid(reader.GetOrdinal("created_by")),
+                    CreatedBy = reader.IsDBNull(reader.GetOrdinal("created_by")) ? Guid.Empty : reader.GetGuid(reader.GetOrdinal("created_by")),
                     CreatedByEmail = reader.IsDBNull(reader.GetOrdinal("created_by_email")) ? null : reader.GetString(reader.GetOrdinal("created_by_email")),
                     CreatedByName = reader.IsDBNull(reader.GetOrdinal("created_by_name")) ? null : reader.GetString(reader.GetOrdinal("created_by_name"))
                 };

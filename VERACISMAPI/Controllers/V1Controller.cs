@@ -257,7 +257,7 @@ public class V1Controller : ControllerBase
                     ByteSize = f.Length,
                     Sha256 = sha256Hash,
                     Status = 1,
-                    CreatedBy = Guid.Empty  // API key clients have no user GUID
+                    CreatedBy = Guid.TryParse(User.FindFirst("user_id")?.Value, out var uid) ? uid : Guid.Empty
                 });
 
                 await _scanResultRepo.CreateAsync(new CreateScanResultRequest

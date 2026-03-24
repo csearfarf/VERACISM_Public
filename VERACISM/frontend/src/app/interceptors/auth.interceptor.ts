@@ -12,7 +12,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     const authService = inject(Auth0AuthService);
     const router = inject(Router);
 
-    // List of public endpoints that don't require authentication
+    // List of public endpoints that don't require authentication (lowercase; matched against normalized pathname)
     const publicEndpoints = [
         '/api/users/register',
         '/api/users/check-exists',
@@ -20,16 +20,25 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         '/api/auth/register',
         '/api/public',
         // Verify endpoints that are [AllowAnonymous] on the backend
-        '/api/Verify/log/',
         '/api/verify/log/',
-        '/api/Verify/info/',
         '/api/verify/info/',
-        '/api/Verify/deals/',
         '/api/verify/deals/',
     ];
 
-    // Check if this is a public endpoint
-    const isPublicEndpoint = publicEndpoints.some(endpoint => req.url.includes(endpoint));
+    // Extract and normalize the pathname from a URL (absolute or relative).
+    const getPathname = (url: string): string => {
+        try {
+            return new URL(url).pathname.toLowerCase();
+        } catch {
+            // Relative URL — strip query string and fragment, then lowercase.
+            return url.split('?')[0].split('#')[0].toLowerCase();
+        }
+    };
+
+    // Check if this is a public endpoint using startsWith on the pathname so that
+    // query parameters and unrelated routes cannot cause a false match.
+    const pathname = getPathname(req.url);
+    const isPublicEndpoint = publicEndpoints.some(endpoint => pathname.startsWith(endpoint));
 
     if (isPublicEndpoint) {
         console.log('🌐 Public endpoint, skipping auth:', req.url);

@@ -14,6 +14,7 @@ import { TagModule } from 'primeng/tag';
 import { InputIconModule } from 'primeng/inputicon';
 import { IconFieldModule } from 'primeng/iconfield';
 import { MessageModule } from 'primeng/message';
+import { TooltipModule } from 'primeng/tooltip';
 import { FileService } from '../../../services/file.service';
 import { forkJoin } from 'rxjs';
 
@@ -41,7 +42,8 @@ const AVAILABLE_SCOPES = [
         TagModule,
         InputIconModule,
         IconFieldModule,
-        MessageModule
+        MessageModule,
+        TooltipModule
     ],
     template: `
         <p-toast />
@@ -210,6 +212,43 @@ const AVAILABLE_SCOPES = [
                 <p-button label="Save" icon="pi pi-check" [loading]="saving" (click)="saveEdit()" />
             </ng-template>
         </p-dialog>
+
+        <!-- Key reveal dialog — shown once after creation -->
+        <p-dialog
+            [(visible)]="showKeyDialog"
+            [modal]="true"
+            [closable]="false"
+            [draggable]="false"
+            [resizable]="false"
+            [style]="{ width: '500px' }"
+        >
+            <ng-template #header>
+                <div class="flex items-center gap-3">
+                    <i class="pi pi-key text-primary-500 text-2xl"></i>
+                    <div>
+                        <p class="font-bold text-lg m-0">Your API Key</p>
+                        <p class="text-sm text-600 m-0">Make sure to copy it — this key won't be shown again after closing.</p>
+                    </div>
+                </div>
+            </ng-template>
+            <ng-template #content>
+                <div class="flex gap-2 mt-2">
+                    <code class="flex-1 block p-3 rounded border border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 text-sm font-mono break-all select-all">{{ generatedKey }}</code>
+                    <span style="flex-shrink:0">
+                        <p-button
+                            [icon]="keyCopied ? 'pi pi-check' : 'pi pi-copy'"
+                            [severity]="keyCopied ? 'success' : 'secondary'"
+                            [outlined]="true"
+                            pTooltip="Copy to clipboard"
+                            (click)="copyKey()"
+                        />
+                    </span>
+                </div>
+            </ng-template>
+            <ng-template #footer>
+                <p-button label="Close" icon="pi pi-times" severity="secondary" (click)="closeKeyDialog()" />
+            </ng-template>
+        </p-dialog>
     `,
     providers: [MessageService, ConfirmationService]
 })
@@ -229,6 +268,10 @@ export class TenantUsers implements OnInit {
     createDialogVisible = false;
     createSubmitted = false;
     newUser = { email: '', displayName: '', scopes: [] as string[] };
+
+    showKeyDialog = false;
+    generatedKey = '';
+    keyCopied = false;
 
     editDialogVisible = false;
     editSubmitted = false;
@@ -281,10 +324,18 @@ export class TenantUsers implements OnInit {
             displayName: this.newUser.displayName,
             scopes: this.newUser.scopes
         }).subscribe({
-            next: () => {
-                this.messageService.add({ severity: 'success', summary: 'Success', detail: 'User created and invitation sent.', life: 4000 });
+            next: (result: any) => {
                 this.createDialogVisible = false;
                 this.saving = false;
+
+                if (result?.apiKey) {
+                    this.generatedKey = result.apiKey;
+                    this.keyCopied = false;
+                    this.showKeyDialog = true;
+                } else {
+                    this.messageService.add({ severity: 'success', summary: 'Success', detail: 'User created and invitation sent.', life: 4000 });
+                }
+
                 this.loadUsers();
             },
             error: (err: any) => {
@@ -348,5 +399,20 @@ export class TenantUsers implements OnInit {
                 this.messageService.add({ severity: 'error', summary: 'Error', detail: err?.error?.error || 'Failed to delete user.', life: 5000 });
             }
         });
+    }
+
+    async copyKey() {
+        try {
+            await navigator.clipboard.writeText(this.generatedKey);
+            this.keyCopied = true;
+            setTimeout(() => this.keyCopied = false, 3000);
+        } catch {
+            this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Failed to copy to clipboard', life: 2000 });
+        }
+    }
+
+    closeKeyDialog() {
+        this.showKeyDialog = false;
+        this.generatedKey = '';
     }
 }

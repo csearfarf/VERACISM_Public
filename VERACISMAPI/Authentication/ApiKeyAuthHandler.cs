@@ -47,6 +47,9 @@ public class ApiKeyAuthHandler : AuthenticationHandler<ApiKeyAuthOptions>
             new("https://veracism.com/roles", "apiclient"),
         };
 
+        if (client.UserId.HasValue)
+            claims.Add(new Claim("user_id", client.UserId.Value.ToString()));
+
         foreach (var scope in client.Scopes)
             claims.Add(new Claim("scope", scope));
 

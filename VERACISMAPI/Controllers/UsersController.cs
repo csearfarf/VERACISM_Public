@@ -835,7 +835,7 @@ public class UsersController : ControllerBase
 
       // Create ApiClient linked to the new user
       var apiClientRequest = new CreateApiClientRequest { Name = request.DisplayName, Scopes = request.Scopes };
-      var (_, _) = await _apiClientRepo.CreateAsync(tenantId, apiClientRequest, createdUser.Id);
+      var (apiClient, rawApiKey) = await _apiClientRepo.CreateAsync(tenantId, apiClientRequest, createdUser.Id);
 
       // Send branded VERACISM invite email — best-effort
       try { await _emailService.SendTenantInviteEmailAsync(request.Email, request.DisplayName, caller.DisplayName ?? caller.Email); }
@@ -844,7 +844,9 @@ public class UsersController : ControllerBase
       _logger.LogInformation("Tenant user invited: {Email} in tenant {TenantId}", request.Email, tenantId);
       await AuditAsync("tenant_user.invited", "User", createdUser.Id, tenantId,
           new { email = createdUser.Email, displayName = createdUser.DisplayName, tenantId });
-      return CreatedAtAction(nameof(GetById), new { id = createdUser.Id }, MapToUserResponse(createdUser));
+
+      var response = MapToUserResponse(createdUser);
+      return CreatedAtAction(nameof(GetById), new { id = createdUser.Id }, new { user = response, apiKey = rawApiKey });
     }
     catch (Exception ex)
     {
