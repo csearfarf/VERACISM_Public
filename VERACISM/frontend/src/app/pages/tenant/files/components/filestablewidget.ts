@@ -67,9 +67,6 @@ import { InputIconModule } from 'primeng/inputicon';
                             <td style="white-space: nowrap;">
                                 <div class="flex items-center gap-1">
                                     <button pButton icon="pi pi-eye" class="p-button-text p-button-sm p-button-rounded" pTooltip="View File" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
-                                    <button pButton icon="pi pi-copy" class="p-button-text p-button-sm p-button-rounded" pTooltip="Copy CID" [disabled]="!file.cid" (click)="copyCid(file.cid)"></button>
-                                    <button pButton icon="pi pi-qrcode" class="p-button-text p-button-sm p-button-rounded" pTooltip="QR Code" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
-                                    <button pButton icon="pi pi-download" class="p-button-text p-button-sm p-button-rounded" pTooltip="Download" [disabled]="!file.cid" (click)="onDownloadFile.emit(file)"></button>
                                     <button pButton icon="pi pi-trash" class="p-button-text p-button-sm p-button-rounded p-button-danger" pTooltip="Delete" (click)="onDeleteFile.emit(file)"></button>
                                 </div>
                             </td>
@@ -141,6 +138,14 @@ export class FilesTableWidget {
         this.searchValue = '';
         this.selectedThreatLevel = null;
         this.selectedStatus = null;
+    }
+
+    async copyCid(cid: string) {
+        try {
+            await navigator.clipboard.writeText(cid);
+        } catch {
+            // clipboard API not available
+        }
     }
 
     getFileIcon(filename: string): string {
