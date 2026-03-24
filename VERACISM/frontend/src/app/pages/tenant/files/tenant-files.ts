@@ -31,26 +31,27 @@ import { ToastModule } from 'primeng/toast';
                 <p class="text-lg text-600 mb-5">Upload, scan, and manage your files</p>
             </div>
 
-            <div class="col-span-12 lg:col-span-8">
-                <div class="grid grid-cols-12 gap-8">
-                    <app-upload-config-widget class="contents" />
-                    <app-file-upload-widget 
-                        class="contents" 
-                        [uploading]="uploading" 
-                        [uploadProgress]="uploadProgress"
-                        [uploadStatus]="uploadStatus"
-                        (onUpload)="handleFileUpload($event)" />
-                    <app-files-table-widget 
-                        class="contents" 
-                        [files]="files"
-                        (onViewFile)="viewFile($event)"
-                        (onDownloadFile)="downloadFile($event)"
-                        (onDeleteFile)="deleteFile($event)" />
-                </div>
+            <!-- Row 1: Upload (8) + Integration Guide (4) -->
+            <div class="col-span-12 lg:col-span-8 flex flex-col gap-8 h-full">
+                <app-upload-config-widget />
+                <app-file-upload-widget
+                    class="flex-1 min-h-0 flex flex-col"
+                    [uploading]="uploading"
+                    [uploadProgress]="uploadProgress"
+                    [uploadStatus]="uploadStatus"
+                    (onUpload)="handleFileUpload($event)" />
+            </div>
+            <div class="col-span-12 lg:col-span-4">
+                <app-integration-guide-widget />
             </div>
 
-            <div class="col-span-12 lg:col-span-4">
-                <app-integration-guide-widget class="contents" />
+            <!-- Row 2: Files table full width -->
+            <div class="col-span-12">
+                <app-files-table-widget
+                    [files]="files"
+                    (onViewFile)="viewFile($event)"
+                    (onDownloadFile)="downloadFile($event)"
+                    (onDeleteFile)="deleteFile($event)" />
             </div>
         </div>
     `
@@ -89,6 +90,8 @@ export class TenantFiles implements OnInit {
                     studentNumber: report.studentNumber,
                     studentName: report.studentName,
                     createdAt: report.createdAt,
+                    createdByEmail: report.createdByEmail,
+                    createdByName: report.createdByName,
                     scanResults: report.scanResults
                 }));
             },
@@ -144,7 +147,7 @@ export class TenantFiles implements OnInit {
 
                             const severity = isUnsafe ? 'error' :
                                 effectiveThreat === 'SAFE' || effectiveThreat === 'LOW' ? 'success' :
-                                effectiveThreat === 'MEDIUM' ? 'warn' : 'error';
+                                    effectiveThreat === 'MEDIUM' ? 'warn' : 'error';
 
                             this.messageService.add({
                                 severity,

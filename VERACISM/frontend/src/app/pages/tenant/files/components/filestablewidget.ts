@@ -1,14 +1,20 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
+import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
+import { IconFieldModule } from 'primeng/iconfield';
+import { InputIconModule } from 'primeng/inputicon';
 
 @Component({
     selector: 'app-files-table-widget',
     standalone: true,
-    imports: [CommonModule, TableModule, ButtonModule, TagModule, TooltipModule],
+    imports: [CommonModule, FormsModule, TableModule, ButtonModule, TagModule, TooltipModule,
+        InputTextModule, SelectModule, IconFieldModule, InputIconModule],
     template: `
         <div class="col-span-12">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
@@ -61,6 +67,9 @@ import { TooltipModule } from 'primeng/tooltip';
                             <td style="white-space: nowrap;">
                                 <div class="flex items-center gap-1">
                                     <button pButton icon="pi pi-eye" class="p-button-text p-button-sm p-button-rounded" pTooltip="View File" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
+                                    <button pButton icon="pi pi-copy" class="p-button-text p-button-sm p-button-rounded" pTooltip="Copy CID" [disabled]="!file.cid" (click)="copyCid(file.cid)"></button>
+                                    <button pButton icon="pi pi-qrcode" class="p-button-text p-button-sm p-button-rounded" pTooltip="QR Code" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
+                                    <button pButton icon="pi pi-download" class="p-button-text p-button-sm p-button-rounded" pTooltip="Download" [disabled]="!file.cid" (click)="onDownloadFile.emit(file)"></button>
                                     <button pButton icon="pi pi-trash" class="p-button-text p-button-sm p-button-rounded p-button-danger" pTooltip="Delete" (click)="onDeleteFile.emit(file)"></button>
                                 </div>
                             </td>
@@ -88,26 +97,60 @@ export class FilesTableWidget {
     @Output() onDownloadFile = new EventEmitter<any>();
     @Output() onDeleteFile = new EventEmitter<any>();
 
-    async copyCid(cid: string) {
-        try {
-            await navigator.clipboard.writeText(cid);
-            alert('CID copied to clipboard!');
-        } catch (err) {
-            console.error('Error copying CID:', err);
-            alert('Failed to copy CID');
+    searchValue = '';
+    selectedThreatLevel: string | null = null;
+    selectedStatus: string | null = null;
+
+    threatLevelOptions = [
+        { label: 'Safe', value: 'SAFE' },
+        { label: 'Low', value: 'LOW' },
+        { label: 'Medium', value: 'MEDIUM' },
+        { label: 'High', value: 'HIGH' },
+        { label: 'Critical', value: 'CRITICAL' }
+    ];
+
+    statusOptions = [
+        { label: 'Completed', value: 'Completed' },
+        { label: 'Processing', value: 'Processing' },
+        { label: 'Failed', value: 'Failed' }
+    ];
+
+    get filteredFiles(): any[] {
+        let result = this.files;
+        if (this.searchValue.trim()) {
+            const q = this.searchValue.trim().toLowerCase();
+            result = result.filter(f =>
+                f.filename?.toLowerCase().includes(q) ||
+                f.createdByEmail?.toLowerCase().includes(q) ||
+                f.createdByName?.toLowerCase().includes(q) ||
+                f.cid?.toLowerCase().includes(q) ||
+                f.studentNumber?.toLowerCase().includes(q) ||
+                f.studentName?.toLowerCase().includes(q)
+            );
         }
+        if (this.selectedThreatLevel) {
+            result = result.filter(f => f.threatLevel === this.selectedThreatLevel);
+        }
+        if (this.selectedStatus) {
+            result = result.filter(f => f.status === this.selectedStatus);
+        }
+        return result;
+    }
+
+    clearFilters() {
+        this.searchValue = '';
+        this.selectedThreatLevel = null;
+        this.selectedStatus = null;
     }
 
     getFileIcon(filename: string): string {
-        const ext = filename.split('.').pop()?.toLowerCase();
+        const ext = filename?.split('.').pop()?.toLowerCase();
         switch (ext) {
             case 'pdf': return 'pi-file-pdf';
             case 'doc':
             case 'docx': return 'pi-file-word';
             case 'xls':
             case 'xlsx': return 'pi-file-excel';
-            case 'ppt':
-            case 'pptx': return 'pi-file';
             case 'jpg':
             case 'jpeg':
             case 'png':
