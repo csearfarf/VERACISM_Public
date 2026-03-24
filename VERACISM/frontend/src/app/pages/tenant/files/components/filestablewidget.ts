@@ -143,6 +143,16 @@ export class FilesTableWidget {
         this.selectedStatus = null;
     }
 
+    async copyCid(cid: string) {
+        try {
+            await navigator.clipboard.writeText(cid);
+        } catch {
+            // clipboard API not available
+        }
+    }
+
+
+
     getFileIcon(filename: string): string {
         const ext = filename?.split('.').pop()?.toLowerCase();
         switch (ext) {
