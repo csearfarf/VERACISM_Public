@@ -25,7 +25,7 @@ public class ReportsController : ControllerBase
     }
 
     /// <summary>
-    /// Get all reports for a specific tenant
+    /// Get all reports for a specific tenants
     /// </summary>
     /// <param name="tenantId">Tenant ID</param>
     /// <param name="page">Page number (default: 1)</param>
