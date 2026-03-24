@@ -148,6 +148,8 @@ export class FilesTableWidget {
         }
     }
 
+
+
     getFileIcon(filename: string): string {
         const ext = filename?.split('.').pop()?.toLowerCase();
         switch (ext) {
