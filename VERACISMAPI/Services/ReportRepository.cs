@@ -9,10 +9,13 @@ public interface IReportRepository
     Task<Report?> GetByIdAsync(long reportId);
     Task UpdateCidAsync(long reportId, string cid, string? lighthouseTx = null);
     Task FinalizeAsync(long reportId);
-    Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20);
-    Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20);
+    Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20, bool latestOnly = true, bool includeDeleted = false);
+    Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20, bool latestOnly = true, bool includeDeleted = false);
     Task<ReportWithScanResultsResponse?> GetReportWithScanResultsAsync(long reportId);
     Task<Report?> GetByCidAsync(string cid);
+    Task<List<ReportWithScanResultsResponse>> GetVersionHistoryAsync(long reportId);
+    Task<int> GetNextVersionNumberAsync(long rootId);
+    Task<int> SoftDeleteChainAsync(long reportId, int tenantId);
 }
 
 public class ReportRepository : IReportRepository
@@ -32,11 +35,12 @@ public class ReportRepository : IReportRepository
         await connection.OpenAsync();
 
         using var command = new SqlCommand(
-            @"INSERT INTO Report (tenant_id, student_id, source_system, filename, mime_type, byte_size, sha256, cid, lighthouse_tx, status, created_by, created_at)
-              OUTPUT INSERTED.report_id, INSERTED.tenant_id, INSERTED.student_id, INSERTED.source_system, INSERTED.filename, 
-                     INSERTED.mime_type, INSERTED.byte_size, INSERTED.sha256, INSERTED.cid, INSERTED.lighthouse_tx, 
-                     INSERTED.status, INSERTED.created_by, INSERTED.created_at, INSERTED.finalized_at
-              VALUES (@TenantId, @StudentId, @SourceSystem, @Filename, @MimeType, @ByteSize, @Sha256, @Cid, @LighthouseTx, @Status, @CreatedBy, @CreatedAt)",
+            @"INSERT INTO Report (tenant_id, student_id, source_system, filename, mime_type, byte_size, sha256, cid, lighthouse_tx, status, created_by, created_at, parent_report_id, version_number, document_label)
+              OUTPUT INSERTED.report_id, INSERTED.tenant_id, INSERTED.student_id, INSERTED.source_system, INSERTED.filename,
+                     INSERTED.mime_type, INSERTED.byte_size, INSERTED.sha256, INSERTED.cid, INSERTED.lighthouse_tx,
+                     INSERTED.status, INSERTED.created_by, INSERTED.created_at, INSERTED.finalized_at,
+                     INSERTED.parent_report_id, INSERTED.version_number, INSERTED.document_label
+              VALUES (@TenantId, @StudentId, @SourceSystem, @Filename, @MimeType, @ByteSize, @Sha256, @Cid, @LighthouseTx, @Status, @CreatedBy, @CreatedAt, @ParentReportId, @VersionNumber, @DocumentLabel)",
             connection
         );
 
@@ -56,6 +60,9 @@ public class ReportRepository : IReportRepository
         else
             command.Parameters.AddWithValue("@CreatedBy", request.CreatedBy);
         command.Parameters.AddWithValue("@CreatedAt", DateTime.UtcNow);
+        command.Parameters.AddWithValue("@ParentReportId", (object?)request.ParentReportId ?? DBNull.Value);
+        command.Parameters.AddWithValue("@VersionNumber", request.VersionNumber);
+        command.Parameters.AddWithValue("@DocumentLabel", (object?)request.DocumentLabel ?? DBNull.Value);
 
         using var reader = await command.ExecuteReaderAsync();
         await reader.ReadAsync();
@@ -138,19 +145,33 @@ public class ReportRepository : IReportRepository
             Cid = reader.IsDBNull(reader.GetOrdinal("cid")) ? null : reader.GetString(reader.GetOrdinal("cid")),
             LighthouseTx = reader.IsDBNull(reader.GetOrdinal("lighthouse_tx")) ? null : reader.GetString(reader.GetOrdinal("lighthouse_tx")),
             Status = reader.GetByte(reader.GetOrdinal("status")),
-            CreatedBy = reader.IsDBNull(reader.GetOrdinal("created_by")) ? Guid.Empty : reader.GetGuid(reader.GetOrdinal("created_by")),  // Now Guid instead of GetInt64
+            CreatedBy = reader.IsDBNull(reader.GetOrdinal("created_by")) ? Guid.Empty : reader.GetGuid(reader.GetOrdinal("created_by")),
             CreatedAt = reader.GetDateTime(reader.GetOrdinal("created_at")),
-            FinalizedAt = reader.IsDBNull(reader.GetOrdinal("finalized_at")) ? null : reader.GetDateTime(reader.GetOrdinal("finalized_at"))
+            FinalizedAt = reader.IsDBNull(reader.GetOrdinal("finalized_at")) ? null : reader.GetDateTime(reader.GetOrdinal("finalized_at")),
+            ParentReportId = reader.IsDBNull(reader.GetOrdinal("parent_report_id")) ? null : reader.GetInt64(reader.GetOrdinal("parent_report_id")),
+            VersionNumber = reader.GetInt32(reader.GetOrdinal("version_number")),
+            DocumentLabel = reader.IsDBNull(reader.GetOrdinal("document_label")) ? null : reader.GetString(reader.GetOrdinal("document_label"))
         };
     }
 
-    public async Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20)
+    public async Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByTenantIdAsync(int tenantId, int page = 1, int pageSize = 20, bool latestOnly = true, bool includeDeleted = false)
     {
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
+        var deletedFilter = includeDeleted ? "" : "AND r.status != 4";
+
+        var latestOnlyClause = latestOnly
+            ? @"AND NOT EXISTS (
+                SELECT 1 FROM Report r2
+                WHERE r2.parent_report_id = COALESCE(r.parent_report_id, r.report_id)
+                  AND r2.version_number > r.version_number)"
+            : "";
+
         int totalCount;
-        using (var countCmd = new SqlCommand("SELECT COUNT(*) FROM Report WHERE tenant_id = @TenantId", connection))
+        using (var countCmd = new SqlCommand(
+            $"SELECT COUNT(*) FROM Report r WHERE r.tenant_id = @TenantId {deletedFilter} {latestOnlyClause}",
+            connection))
         {
             countCmd.Parameters.AddWithValue("@TenantId", tenantId);
             totalCount = (int)(await countCmd.ExecuteScalarAsync() ?? 0);
@@ -159,17 +180,27 @@ public class ReportRepository : IReportRepository
         var offset = (page - 1) * pageSize;
 
         using var command = new SqlCommand(
-            @"SELECT
+            $@"SELECT
                 r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size,
                 r.sha256, r.cid, r.lighthouse_tx, r.status, r.created_at, r.finalized_at, r.created_by,
+                r.parent_report_id, r.version_number, r.document_label,
                 s.student_number, s.full_name as student_name,
                 u.Email as created_by_email, u.DisplayName as created_by_name,
-                sr.scan_id, sr.engine, sr.result, sr.rule_name, sr.details, sr.scanned_at
+                sr.scan_id, sr.engine, sr.result, sr.rule_name, sr.details, sr.scanned_at,
+                (SELECT COUNT(*) FROM Report r2
+                 WHERE r2.report_id = COALESCE(r.parent_report_id, r.report_id)
+                    OR r2.parent_report_id = COALESCE(r.parent_report_id, r.report_id)) AS total_versions,
+                CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM Report r3
+                    WHERE r3.parent_report_id = COALESCE(r.parent_report_id, r.report_id)
+                      AND r3.version_number > r.version_number
+                ) THEN 1 ELSE 0 END AS is_latest_version
               FROM Report r
               LEFT JOIN Student s ON r.student_id = s.student_id
               LEFT JOIN Users u ON r.created_by = u.id
               LEFT JOIN ScanResult sr ON r.report_id = sr.report_id
-              WHERE r.tenant_id = @TenantId
+              WHERE r.tenant_id = @TenantId {deletedFilter}
+              {latestOnlyClause}
               ORDER BY r.created_at DESC
               OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
             connection
@@ -189,13 +220,24 @@ public class ReportRepository : IReportRepository
         };
     }
 
-    public async Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20)
+    public async Task<PagedResult<ReportWithScanResultsResponse>> GetReportsByCreatedByAsync(Guid createdBy, int page = 1, int pageSize = 20, bool latestOnly = true, bool includeDeleted = false)
     {
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
+        var deletedFilter = includeDeleted ? "" : "AND r.status != 4";
+
+        var latestOnlyClause = latestOnly
+            ? @"AND NOT EXISTS (
+                SELECT 1 FROM Report r2
+                WHERE r2.parent_report_id = COALESCE(r.parent_report_id, r.report_id)
+                  AND r2.version_number > r.version_number)"
+            : "";
+
         int totalCount;
-        using (var countCmd = new SqlCommand("SELECT COUNT(*) FROM Report WHERE created_by = @CreatedBy", connection))
+        using (var countCmd = new SqlCommand(
+            $"SELECT COUNT(*) FROM Report r WHERE r.created_by = @CreatedBy {deletedFilter} {latestOnlyClause}",
+            connection))
         {
             countCmd.Parameters.AddWithValue("@CreatedBy", createdBy);
             totalCount = (int)(await countCmd.ExecuteScalarAsync() ?? 0);
@@ -204,17 +246,27 @@ public class ReportRepository : IReportRepository
         var offset = (page - 1) * pageSize;
 
         using var command = new SqlCommand(
-            @"SELECT
+            $@"SELECT
                 r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size,
                 r.sha256, r.cid, r.lighthouse_tx, r.status, r.created_at, r.finalized_at, r.created_by,
+                r.parent_report_id, r.version_number, r.document_label,
                 s.student_number, s.full_name as student_name,
                 u.Email as created_by_email, u.DisplayName as created_by_name,
-                sr.scan_id, sr.engine, sr.result, sr.rule_name, sr.details, sr.scanned_at
+                sr.scan_id, sr.engine, sr.result, sr.rule_name, sr.details, sr.scanned_at,
+                (SELECT COUNT(*) FROM Report r2
+                 WHERE r2.report_id = COALESCE(r.parent_report_id, r.report_id)
+                    OR r2.parent_report_id = COALESCE(r.parent_report_id, r.report_id)) AS total_versions,
+                CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM Report r3
+                    WHERE r3.parent_report_id = COALESCE(r.parent_report_id, r.report_id)
+                      AND r3.version_number > r.version_number
+                ) THEN 1 ELSE 0 END AS is_latest_version
               FROM Report r
               LEFT JOIN Student s ON r.student_id = s.student_id
               LEFT JOIN Users u ON r.created_by = u.id
               LEFT JOIN ScanResult sr ON r.report_id = sr.report_id
-              WHERE r.created_by = @CreatedBy
+              WHERE r.created_by = @CreatedBy {deletedFilter}
+              {latestOnlyClause}
               ORDER BY r.created_at DESC
               OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
             connection
@@ -240,12 +292,21 @@ public class ReportRepository : IReportRepository
         await connection.OpenAsync();
 
         using var command = new SqlCommand(
-            @"SELECT 
-                r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size, 
+            @"SELECT
+                r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size,
                 r.sha256, r.cid, r.lighthouse_tx, r.status, r.created_at, r.finalized_at, r.created_by,
+                r.parent_report_id, r.version_number, r.document_label,
                 s.student_number, s.full_name as student_name,
                 u.Email as created_by_email, u.DisplayName as created_by_name,
-                sr.scan_id, sr.engine, sr.result, sr.rule_name, sr.details, sr.scanned_at
+                sr.scan_id, sr.engine, sr.result, sr.rule_name, sr.details, sr.scanned_at,
+                (SELECT COUNT(*) FROM Report r2
+                 WHERE r2.report_id = COALESCE(r.parent_report_id, r.report_id)
+                    OR r2.parent_report_id = COALESCE(r.parent_report_id, r.report_id)) AS total_versions,
+                CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM Report r3
+                    WHERE r3.parent_report_id = COALESCE(r.parent_report_id, r.report_id)
+                      AND r3.version_number > r.version_number
+                ) THEN 1 ELSE 0 END AS is_latest_version
               FROM Report r
               LEFT JOIN Student s ON r.student_id = s.student_id
               LEFT JOIN Users u ON r.created_by = u.id
@@ -291,7 +352,12 @@ public class ReportRepository : IReportRepository
                     FinalizedAt = reader.IsDBNull(reader.GetOrdinal("finalized_at")) ? null : reader.GetDateTime(reader.GetOrdinal("finalized_at")),
                     CreatedBy = reader.IsDBNull(reader.GetOrdinal("created_by")) ? Guid.Empty : reader.GetGuid(reader.GetOrdinal("created_by")),
                     CreatedByEmail = reader.IsDBNull(reader.GetOrdinal("created_by_email")) ? null : reader.GetString(reader.GetOrdinal("created_by_email")),
-                    CreatedByName = reader.IsDBNull(reader.GetOrdinal("created_by_name")) ? null : reader.GetString(reader.GetOrdinal("created_by_name"))
+                    CreatedByName = reader.IsDBNull(reader.GetOrdinal("created_by_name")) ? null : reader.GetString(reader.GetOrdinal("created_by_name")),
+                    ParentReportId = reader.IsDBNull(reader.GetOrdinal("parent_report_id")) ? null : reader.GetInt64(reader.GetOrdinal("parent_report_id")),
+                    VersionNumber = reader.GetInt32(reader.GetOrdinal("version_number")),
+                    DocumentLabel = reader.IsDBNull(reader.GetOrdinal("document_label")) ? null : reader.GetString(reader.GetOrdinal("document_label")),
+                    TotalVersions = reader.IsDBNull(reader.GetOrdinal("total_versions")) ? 1 : reader.GetInt32(reader.GetOrdinal("total_versions")),
+                    IsLatestVersion = reader.GetInt32(reader.GetOrdinal("is_latest_version")) == 1
                 };
 
                 reportDict[reportId] = report;
@@ -323,6 +389,91 @@ public class ReportRepository : IReportRepository
         return reportDict.Values.ToList();
     }
 
+    public async Task<List<ReportWithScanResultsResponse>> GetVersionHistoryAsync(long reportId)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        using var command = new SqlCommand(
+            @"SELECT
+                r.report_id, r.tenant_id, r.student_id, r.source_system, r.filename, r.mime_type, r.byte_size,
+                r.sha256, r.cid, r.lighthouse_tx, r.status, r.created_at, r.finalized_at, r.created_by,
+                r.parent_report_id, r.version_number, r.document_label,
+                s.student_number, s.full_name as student_name,
+                u.Email as created_by_email, u.DisplayName as created_by_name,
+                sr.scan_id, sr.engine, sr.result, sr.rule_name, sr.details, sr.scanned_at,
+                (SELECT COUNT(*) FROM Report r2
+                 WHERE r2.report_id = COALESCE(r.parent_report_id, r.report_id)
+                    OR r2.parent_report_id = COALESCE(r.parent_report_id, r.report_id)) AS total_versions,
+                CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM Report r3
+                    WHERE r3.parent_report_id = COALESCE(r.parent_report_id, r.report_id)
+                      AND r3.version_number > r.version_number
+                ) THEN 1 ELSE 0 END AS is_latest_version
+              FROM Report r
+              LEFT JOIN Student s ON r.student_id = s.student_id
+              LEFT JOIN Users u ON r.created_by = u.Id
+              LEFT JOIN ScanResult sr ON r.report_id = sr.report_id
+              WHERE r.report_id = COALESCE(
+                  (SELECT parent_report_id FROM Report WHERE report_id = @ReportId),
+                  @ReportId
+              ) OR r.parent_report_id = COALESCE(
+                  (SELECT parent_report_id FROM Report WHERE report_id = @ReportId),
+                  @ReportId
+              )
+              ORDER BY r.version_number ASC, r.report_id ASC",
+            connection
+        );
+
+        command.Parameters.AddWithValue("@ReportId", reportId);
+        return await ExecuteReportQueryAsync(command);
+    }
+
+    public async Task<int> GetNextVersionNumberAsync(long rootId)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        using var command = new SqlCommand(
+            "SELECT COALESCE(MAX(version_number), 0) + 1 FROM Report WHERE report_id = @RootId OR parent_report_id = @RootId",
+            connection
+        );
+        command.Parameters.AddWithValue("@RootId", rootId);
+        return (int)(await command.ExecuteScalarAsync() ?? 1);
+    }
+
+    public async Task<int> SoftDeleteChainAsync(long reportId, int tenantId)
+    {
+        using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        // Resolve to root id first
+        using var rootCmd = new SqlCommand(
+            "SELECT COALESCE(parent_report_id, report_id) FROM Report WHERE report_id = @ReportId AND tenant_id = @TenantId",
+            connection
+        );
+        rootCmd.Parameters.AddWithValue("@ReportId", reportId);
+        rootCmd.Parameters.AddWithValue("@TenantId", tenantId);
+
+        var rootIdObj = await rootCmd.ExecuteScalarAsync();
+        if (rootIdObj == null || rootIdObj == DBNull.Value)
+            return 0; // Not found or wrong tenant
+
+        var rootId = (long)rootIdObj;
+
+        // Mark root + all children as status 4 (Deleted) for this tenant
+        using var deleteCmd = new SqlCommand(
+            @"UPDATE Report SET status = 4
+              WHERE tenant_id = @TenantId
+                AND (report_id = @RootId OR parent_report_id = @RootId)",
+            connection
+        );
+        deleteCmd.Parameters.AddWithValue("@TenantId", tenantId);
+        deleteCmd.Parameters.AddWithValue("@RootId", rootId);
+
+        return await deleteCmd.ExecuteNonQueryAsync();
+    }
+
     private string GetStatusText(byte status)
     {
         return status switch
@@ -330,6 +481,7 @@ public class ReportRepository : IReportRepository
             1 => "Processing",
             2 => "Completed",
             3 => "Failed",
+            4 => "Deleted",
             _ => "Unknown"
         };
     }

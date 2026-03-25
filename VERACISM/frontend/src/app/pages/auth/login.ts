@@ -151,7 +151,7 @@ import { Auth0AuthService } from '../../services/auth0-auth.service';
                             <div class="border-t border-surface-200 dark:border-surface-700 mb-6"></div>
 
                             <!-- Role Information Box -->
-                            <div class="p-4 rounded-lg border border-surface-200 dark:border-surface-700">
+                            <div class="p-4 rounded-lg border border-surface-200 dark:border-surface-700 hidden">
                                 <p class="text-sm text-muted-color mb-3 font-semibold text-center">After authentication, you will be redirected to:</p>
                                 <div class="flex flex-col gap-2">
                                     <div class="flex items-center gap-3 text-sm">

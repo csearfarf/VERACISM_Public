@@ -50,14 +50,18 @@ export class TenantApiUsageWidget implements OnChanges {
         switch (status) {
             case 1: return 'Processing';
             case 2: return 'Complete';
+            case 3: return 'Failed';
+            case 4: return 'Deleted';
             default: return 'Unknown';
         }
     }
 
-    getStatusSeverity(status: number): 'success' | 'warn' | 'secondary' {
+    getStatusSeverity(status: number): 'success' | 'warn' | 'danger' | 'contrast' | 'secondary' {
         switch (status) {
             case 1: return 'warn';
             case 2: return 'success';
+            case 3: return 'danger';
+            case 4: return 'contrast';
             default: return 'secondary';
         }
     }

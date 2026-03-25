@@ -262,6 +262,88 @@
             }
         </div>
 
+        <!-- Version History -->
+        <div class="mb-4">
+            <h2 class="text-2xl font-bold mb-4 text-900 dark:text-surface-0">Version History</h2>
+
+            @if (versionHistoryLoading) {
+                <div class="flex items-center justify-center p-4">
+                    <p-progressSpinner [style]="{ width: '30px', height: '30px' }" strokeWidth="4"></p-progressSpinner>
+                    <span class="ml-2 text-600">Loading version history...</span>
+                </div>
+            } @else if (!versionHistory || versionHistory.totalVersions <= 1) {
+                <p-card>
+                    <div class="text-center p-4 text-600">
+                        <i class="pi pi-history text-2xl mb-2"></i>
+                        <p>This document has no prior versions.</p>
+                    </div>
+                </p-card>
+            } @else {
+                <p-card>
+                    @if (versionHistory.documentLabel) {
+                        <p class="text-700 mb-3">
+                            <strong>Document:</strong> {{ versionHistory.documentLabel }}
+                            &nbsp;&mdash;&nbsp;
+                            <strong>{{ versionHistory.totalVersions }} versions</strong>
+                        </p>
+                    }
+                    <p-table [value]="versionHistory.versions" responsiveLayout="scroll">
+                        <ng-template pTemplate="header">
+                            <tr>
+                                <th>Version</th>
+                                <th>Filename</th>
+                                <th>SHA-256</th>
+                                <th>CID</th>
+                                <th>Threat</th>
+                                <th>Uploaded By</th>
+                                <th>Date</th>
+                                <th></th>
+                            </tr>
+                        </ng-template>
+                        <ng-template pTemplate="body" let-v>
+                            <tr [class.bg-primary-50]="v.reportId === report.reportId">
+                                <td>
+                                    <p-tag
+                                        [value]="'v' + v.versionNumber"
+                                        [severity]="v.reportId === report.reportId ? 'info' : 'secondary'">
+                                    </p-tag>
+                                    @if (!v.isLatestVersion) {
+                                        <span class="text-xs text-400 ml-1">(older)</span>
+                                    }
+                                </td>
+                                <td class="text-sm">{{ v.filename }}</td>
+                                <td>
+                                    <code class="text-xs text-500">{{ v.sha256?.substring(0, 12) }}...</code>
+                                </td>
+                                <td>
+                                    @if (v.cid) {
+                                        <code class="text-xs text-500">{{ v.cid.substring(0, 10) }}...</code>
+                                    } @else {
+                                        <span class="text-400 text-xs">Pending</span>
+                                    }
+                                </td>
+                                <td>
+                                    <p-tag
+                                        [value]="v.threatLevel || 'Pending'"
+                                        [severity]="getThreatSeverity(v.threatLevel)">
+                                    </p-tag>
+                                </td>
+                                <td class="text-sm text-600">{{ v.createdByName || v.createdByEmail || '---' }}</td>
+                                <td class="text-sm text-500">{{ v.createdAt | date:'mediumDate' }}</td>
+                                <td>
+                                    @if (v.reportId !== report.reportId) {
+                                        <a [routerLink]="['/tenant/files', v.reportId]" class="text-primary text-sm no-underline hover:underline">View</a>
+                                    } @else {
+                                        <span class="text-xs text-400">Current</span>
+                                    }
+                                </td>
+                            </tr>
+                        </ng-template>
+                    </p-table>
+                </p-card>
+            }
+        </div>
+
         <!-- Verification Log -->
         <div class="mb-4">
             <h2 class="text-2xl font-bold mb-4 text-900 dark:text-surface-0">Verification Log</h2>

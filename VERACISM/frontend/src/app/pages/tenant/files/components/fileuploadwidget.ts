@@ -24,6 +24,15 @@ import { DialogModule } from 'primeng/dialog';
                     style="display:none"
                     (change)="onNativeFileChange($event)" />
 
+                <!-- New Version banner -->
+                @if (parentReportId != null) {
+                    <div class="mb-3 flex items-center gap-2 px-3 py-2 border-round bg-blue-50 dark:bg-blue-900 border border-blue-300">
+                        <i class="pi pi-history text-blue-500"></i>
+                        <span class="text-sm text-blue-700 dark:text-blue-200 font-medium">Uploading new version of: <strong>{{ documentLabel || 'document #' + parentReportId }}</strong></span>
+                        <button pButton icon="pi pi-times" class="p-button-text p-button-sm p-button-rounded ml-auto" pTooltip="Cancel new version mode" (click)="clearVersionMode()"></button>
+                    </div>
+                }
+
                 <!-- Clickable / droppable zone -->
                 <div
                     class="flex-1 flex flex-col items-center justify-center p-8 border-2 border-dashed border-round transition-colors duration-150"
@@ -96,7 +105,10 @@ export class FileUploadWidget {
     @Input() uploading = false;
     @Input() uploadProgress = 0;
     @Input() uploadStatus = 'Uploading files...';
-    @Output() onUpload = new EventEmitter<{ files: File[], studentNumber: string }>();
+    @Input() parentReportId?: number;
+    @Input() documentLabel?: string;
+    @Output() onUpload = new EventEmitter<{ files: File[], studentNumber: string, parentReportId?: number, documentLabel?: string }>();
+    @Output() onClearVersionMode = new EventEmitter<void>();
 
     isDragging = false;
     showStudentDialog = false;
@@ -144,7 +156,16 @@ export class FileUploadWidget {
     confirmUpload() {
         if (!this.selectedFiles.length) return;
         this.showStudentDialog = false;
-        this.onUpload.emit({ files: this.selectedFiles, studentNumber: this.studentNumber });
+        this.onUpload.emit({
+            files: this.selectedFiles,
+            studentNumber: this.studentNumber,
+            parentReportId: this.parentReportId,
+            documentLabel: this.documentLabel
+        });
+    }
+
+    clearVersionMode() {
+        this.onClearVersionMode.emit();
     }
 
     formatFileSize(bytes: number): string {

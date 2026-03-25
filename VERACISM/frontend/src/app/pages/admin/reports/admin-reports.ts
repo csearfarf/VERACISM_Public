@@ -75,6 +75,20 @@ import { FileService, ReportResponse } from '../../../services/file.service';
                         </p-multiselect>
                     </div>
 
+                    <!-- Status Multi-Select -->
+                    <div class="flex flex-col gap-2">
+                        <label for="status-select" class="font-semibold text-sm text-700">Status</label>
+                        <p-multiselect
+                            id="status-select"
+                            [options]="statusOptions"
+                            [(ngModel)]="selectedStatuses"
+                            optionLabel="label"
+                            optionValue="value"
+                            placeholder="All statuses"
+                            [style]="{ minWidth: '14rem' }">
+                        </p-multiselect>
+                    </div>
+
                     <!-- Filename Search -->
                     <div class="flex flex-col gap-2">
                         <label for="search-input" class="font-semibold text-sm text-700">Filename</label>
@@ -142,6 +156,7 @@ import { FileService, ReportResponse } from '../../../services/file.service';
                                 <th>Tenant</th>
                                 <th pSortableColumn="createdByName">Uploaded By <p-sortIcon field="createdByName" /></th>
                                 <th pSortableColumn="threatLevel">Threat Level <p-sortIcon field="threatLevel" /></th>
+                                <th pSortableColumn="status">Status <p-sortIcon field="status" /></th>
                                 <th>CID</th>
                                 <th pSortableColumn="createdAt">Date <p-sortIcon field="createdAt" /></th>
                                 <th>Actions</th>
@@ -168,6 +183,12 @@ import { FileService, ReportResponse } from '../../../services/file.service';
                                     </p-tag>
                                 </td>
                                 <td>
+                                    <p-tag
+                                        [value]="getStatusLabel(report.status)"
+                                        [severity]="getStatusSeverity(report.status)">
+                                    </p-tag>
+                                </td>
+                                <td>
                                     @if (report.cid) {
                                         <code class="text-xs text-600 dark:text-surface-400" [pTooltip]="report.cid">{{ report.cid.substring(0, 12) }}...</code>
                                     } @else {
@@ -190,7 +211,7 @@ import { FileService, ReportResponse } from '../../../services/file.service';
                         </ng-template>
                         <ng-template pTemplate="emptymessage">
                             <tr>
-                                <td colspan="7">
+                                <td colspan="8">
                                     <div class="flex flex-col items-center justify-center p-8 text-center">
                                         <i class="pi pi-inbox text-6xl text-400 mb-4"></i>
                                         <p class="text-xl font-semibold text-900 dark:text-surface-0 mb-2">No reports found</p>
@@ -225,6 +246,13 @@ export class AdminReports implements OnInit {
         { label: 'CRITICAL', value: 'CRITICAL' }
     ];
     selectedThreatLevels: string[] = [];
+    statusOptions = [
+        { label: 'Processing', value: 1 },
+        { label: 'Completed', value: 2 },
+        { label: 'Failed', value: 3 },
+        { label: 'Deleted', value: 4 }
+    ];
+    selectedStatuses: number[] = [];
     searchFilename = '';
 
     // Data
@@ -299,12 +327,14 @@ export class AdminReports implements OnInit {
     applyFilters() {
         let reports = [...this.allReports];
 
-        // Filter by threat level
         if (this.selectedThreatLevels.length > 0) {
             reports = reports.filter(r => this.selectedThreatLevels.includes(r.threatLevel));
         }
 
-        // Filter by filename
+        if (this.selectedStatuses.length > 0) {
+            reports = reports.filter(r => this.selectedStatuses.includes(r.status));
+        }
+
         if (this.searchFilename.trim()) {
             const term = this.searchFilename.trim().toLowerCase();
             reports = reports.filter(r => r.filename?.toLowerCase().includes(term));
@@ -328,6 +358,26 @@ export class AdminReports implements OnInit {
             case 'MEDIUM': return 'warning';
             case 'HIGH':
             case 'CRITICAL': return 'danger';
+            default: return 'secondary';
+        }
+    }
+
+    getStatusLabel(status: number): string {
+        switch (status) {
+            case 1: return 'Processing';
+            case 2: return 'Completed';
+            case 3: return 'Failed';
+            case 4: return 'Deleted';
+            default: return 'Unknown';
+        }
+    }
+
+    getStatusSeverity(status: number): 'success' | 'warn' | 'danger' | 'secondary' | 'contrast' {
+        switch (status) {
+            case 1: return 'warn';
+            case 2: return 'success';
+            case 3: return 'danger';
+            case 4: return 'contrast';
             default: return 'secondary';
         }
     }

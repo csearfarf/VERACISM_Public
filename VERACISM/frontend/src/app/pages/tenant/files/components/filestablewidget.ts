@@ -1,9 +1,12 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { TagModule } from 'primeng/tag';
+import { BadgeModule } from 'primeng/badge';
 import { TooltipModule } from 'primeng/tooltip';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
@@ -13,15 +16,44 @@ import { InputIconModule } from 'primeng/inputicon';
 @Component({
     selector: 'app-files-table-widget',
     standalone: true,
-    imports: [CommonModule, FormsModule, TableModule, ButtonModule, TagModule, TooltipModule,
+    imports: [CommonModule, FormsModule, RouterModule, TableModule, ButtonModule, TagModule, BadgeModule, TooltipModule,
         InputTextModule, SelectModule, IconFieldModule, InputIconModule],
     template: `
         <div class="col-span-12">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
-                <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Your Files</h5>
-                <p-table 
-                    [value]="files" 
-                    [paginator]="true" 
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h5 class="text-xl font-semibold text-900 dark:text-surface-0 m-0">Your Files</h5>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <p-iconfield>
+                            <p-inputicon styleClass="pi pi-search" />
+                            <input pInputText [(ngModel)]="searchValue" placeholder="Search filename, uploader, CID..." class="w-64" />
+                        </p-iconfield>
+                        <p-select
+                            [options]="threatLevelOptions"
+                            [(ngModel)]="selectedThreatLevel"
+                            optionLabel="label"
+                            optionValue="value"
+                            placeholder="Threat Level"
+                            [showClear]="true"
+                            class="w-36">
+                        </p-select>
+                        <p-select
+                            [options]="statusOptions"
+                            [(ngModel)]="selectedStatus"
+                            optionLabel="label"
+                            optionValue="value"
+                            placeholder="Status"
+                            [showClear]="true"
+                            class="w-32">
+                        </p-select>
+                        @if (searchValue || selectedThreatLevel || selectedStatus) {
+                            <button pButton icon="pi pi-times" label="Clear" class="p-button-outlined p-button-secondary p-button-sm" (click)="clearFilters()"></button>
+                        }
+                    </div>
+                </div>
+                <p-table
+                    [value]="filteredFiles"
+                    [paginator]="true"
                     [rows]="10"
                     responsiveLayout="scroll">
                     <ng-template pTemplate="header">
@@ -31,6 +63,8 @@ import { InputIconModule } from 'primeng/inputicon';
                             <th>CID</th>
                             <th>Scan Result</th>
                             <th>Status</th>
+                            <th>Uploaded By</th>
+                            <th>Version</th>
                             <th>Actions</th>
                         </tr>
                     </ng-template>
@@ -64,20 +98,50 @@ import { InputIconModule } from 'primeng/inputicon';
                                     [severity]="getStatusSeverity(file.status)">
                                 </p-tag>
                             </td>
+                            <td>
+                                <div class="flex flex-col">
+                                    <span class="text-sm text-900 dark:text-surface-0">{{ file.createdByName || '---' }}</span>
+                                    @if (file.createdByEmail) {
+                                        <span class="text-xs text-500">{{ file.createdByEmail }}</span>
+                                    }
+                                </div>
+                            </td>
+                            <td>
+                                @if ((file.totalVersions || 1) > 1) {
+                                    <p-badge [value]="'v' + (file.versionNumber || 1)" severity="info"></p-badge>
+                                } @else {
+                                    <span class="text-xs text-400">v1</span>
+                                }
+                            </td>
                             <td style="white-space: nowrap;">
-                                <div class="flex items-center gap-1">
-                                    <button pButton icon="pi pi-eye" class="p-button-text p-button-sm p-button-rounded" pTooltip="View File" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
-                                    <button pButton icon="pi pi-copy" class="p-button-text p-button-sm p-button-rounded" pTooltip="Copy CID" [disabled]="!file.cid" (click)="copyCid(file.cid)"></button>
-                                    <button pButton icon="pi pi-qrcode" class="p-button-text p-button-sm p-button-rounded" pTooltip="QR Code" [disabled]="!file.cid" (click)="onViewFile.emit(file)"></button>
-                                    <button pButton icon="pi pi-download" class="p-button-text p-button-sm p-button-rounded" pTooltip="Download" [disabled]="!file.cid" (click)="onDownloadFile.emit(file)"></button>
-                                    <button pButton icon="pi pi-trash" class="p-button-text p-button-sm p-button-rounded p-button-danger" pTooltip="Delete" (click)="onDeleteFile.emit(file)"></button>
+                                <div class="flex items-center gap-2">
+                                    <button pButton icon="pi pi-eye" pTooltip="View File"
+                                        [disabled]="!file.cid"
+                                        (click)="onViewFile.emit(file)"
+                                        style="width:2.2rem;height:2.2rem;border-radius:50%;background:#f8fafc;border:1.5px solid #e2e8f0;color:#64748b;box-shadow:none;padding:0;display:inline-flex;align-items:center;justify-content:center;">
+                                    </button>
+                                    @if (file.cid) {
+                                        <button pButton icon="pi pi-history" pTooltip="Version History"
+                                            (click)="viewHistory(file)"
+                                            style="width:2.2rem;height:2.2rem;border-radius:50%;background:#f0f9ff;border:1.5px solid #bae6fd;color:#0284c7;box-shadow:none;padding:0;display:inline-flex;align-items:center;justify-content:center;">
+                                        </button>
+                                    }
+                                    <button pButton icon="pi pi-upload" pTooltip="Upload New Version"
+                                        [disabled]="currentUserTenantId !== 0 && file.tenantId !== currentUserTenantId"
+                                        (click)="onUploadNewVersion.emit(file)"
+                                        style="width:2.2rem;height:2.2rem;border-radius:50%;background:#f8fafc;border:1.5px solid #e2e8f0;color:#64748b;box-shadow:none;padding:0;display:inline-flex;align-items:center;justify-content:center;">
+                                    </button>
+                                    <button pButton icon="pi pi-trash" pTooltip="Delete"
+                                        (click)="onDeleteFile.emit(file)"
+                                        style="width:2.2rem;height:2.2rem;border-radius:50%;background:#fff5f5;border:1.5px solid #fecaca;color:#ef4444;box-shadow:none;padding:0;display:inline-flex;align-items:center;justify-content:center;">
+                                    </button>
                                 </div>
                             </td>
                         </tr>
                     </ng-template>
                     <ng-template pTemplate="emptymessage">
                         <tr>
-                            <td colspan="6">
+                            <td colspan="8">
                                 <div class="flex flex-col items-center justify-center p-8 text-center">
                                     <i class="pi pi-inbox text-6xl text-400 mb-4"></i>
                                     <p class="text-xl font-semibold text-900 dark:text-surface-0 mb-2">No files found</p>
@@ -92,10 +156,14 @@ import { InputIconModule } from 'primeng/inputicon';
     `
 })
 export class FilesTableWidget {
+    private router = inject(Router);
+
     @Input() files: any[] = [];
+    @Input() currentUserTenantId: number = 0;
     @Output() onViewFile = new EventEmitter<any>();
     @Output() onDownloadFile = new EventEmitter<any>();
     @Output() onDeleteFile = new EventEmitter<any>();
+    @Output() onUploadNewVersion = new EventEmitter<any>();
 
     searchValue = '';
     selectedThreatLevel: string | null = null;
@@ -141,6 +209,10 @@ export class FilesTableWidget {
         this.searchValue = '';
         this.selectedThreatLevel = null;
         this.selectedStatus = null;
+    }
+
+    viewHistory(file: any) {
+        this.router.navigate(['/tenant/files', file.reportId]);
     }
 
     async copyCid(cid: string) {

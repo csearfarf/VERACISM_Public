@@ -31,6 +31,13 @@ public class ReportWithScanResultsResponse
 
     // Overall threat assessment
     public string ThreatLevel { get; set; } = "UNKNOWN";
+
+    // Versioning
+    public long? ParentReportId { get; set; }
+    public int VersionNumber { get; set; } = 1;
+    public string? DocumentLabel { get; set; }
+    public int TotalVersions { get; set; } = 1;
+    public bool IsLatestVersion { get; set; } = true;
 }
 
 /// <summary>

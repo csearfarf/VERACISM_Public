@@ -8,6 +8,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { InputIconModule } from 'primeng/inputicon';
 import { IconFieldModule } from 'primeng/iconfield';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { TooltipModule } from 'primeng/tooltip';
 import { ConfigService } from '../../../../services/config.service';
 
 interface TenantUser {
@@ -28,7 +29,7 @@ interface TenantUser {
 @Component({
     selector: 'app-tenants-crud-table-widget',
     standalone: true,
-    imports: [CommonModule, TableModule, ButtonModule, TagModule, InputTextModule, InputIconModule, IconFieldModule, ProgressSpinnerModule],
+    imports: [CommonModule, TableModule, ButtonModule, TagModule, InputTextModule, InputIconModule, IconFieldModule, ProgressSpinnerModule, TooltipModule],
     template: `
         <div *ngIf="loading" class="flex justify-center items-center p-8">
             <p-progressSpinner />
@@ -59,15 +60,15 @@ interface TenantUser {
             </ng-template>
             <ng-template #header>
                 <tr>
-                    <th pSortableColumn="tenantName" style="min-width:16rem">
+                    <th pSortableColumn="tenantName" style="min-width:10rem; max-width:150px">
                         Organization
                         <p-sortIcon field="tenantName" />
                     </th>
-                    <th pSortableColumn="displayName" style="min-width:16rem">
+                    <th pSortableColumn="displayName" style="min-width:10rem; max-width:180px">
                         Name
                         <p-sortIcon field="displayName" />
                     </th>
-                    <th pSortableColumn="email" style="min-width:16rem">
+                    <th pSortableColumn="email" style="min-width:10rem; max-width:220px">
                         Email Address
                         <p-sortIcon field="email" />
                     </th>
@@ -84,9 +85,18 @@ interface TenantUser {
             </ng-template>
             <ng-template #body let-user>
                 <tr>
-                    <td style="min-width: 16rem">{{ user.tenantName || 'N/A' }}</td>
-                    <td style="min-width: 16rem">{{ user.displayName }}</td>
-                    <td style="min-width: 16rem">{{ user.email }}</td>
+                    <td style="max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
+                        [pTooltip]="user.tenantName || 'N/A'" tooltipPosition="top">
+                        {{ user.tenantName || 'N/A' }}
+                    </td>
+                    <td style="max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
+                        [pTooltip]="user.displayName" tooltipPosition="top">
+                        {{ user.displayName }}
+                    </td>
+                    <td style="max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
+                        [pTooltip]="user.email" tooltipPosition="top">
+                        {{ user.email }}
+                    </td>
                     <td>
                         <p-tag [value]="user.roleCode || 'TENANT'" severity="info" />
                     </td>

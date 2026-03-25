@@ -16,6 +16,10 @@ public class Report
     public Guid CreatedBy { get; set; }  // Changed from long to Guid to match Users.Id
     public DateTime CreatedAt { get; set; }
     public DateTime? FinalizedAt { get; set; }
+    // Versioning (star pattern): children point to root report
+    public long? ParentReportId { get; set; }
+    public int VersionNumber { get; set; } = 1;
+    public string? DocumentLabel { get; set; }
 }
 
 public class CreateReportRequest
@@ -31,4 +35,8 @@ public class CreateReportRequest
     public string? LighthouseTx { get; set; }
     public short Status { get; set; } = 1; // 1 = Processing, 2 = Complete
     public Guid CreatedBy { get; set; }  // Changed from long to Guid
+    // Versioning
+    public long? ParentReportId { get; set; }
+    public int VersionNumber { get; set; } = 1;
+    public string? DocumentLabel { get; set; }
 }
