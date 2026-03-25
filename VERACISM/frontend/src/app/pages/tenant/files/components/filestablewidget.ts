@@ -107,11 +107,7 @@ import { InputIconModule } from 'primeng/inputicon';
                                 </div>
                             </td>
                             <td>
-                                @if ((file.totalVersions || 1) > 1) {
-                                    <p-badge [value]="'v' + (file.versionNumber || 1)" severity="info"></p-badge>
-                                } @else {
-                                    <span class="text-xs text-400">v1</span>
-                                }
+                                <span class="text-xs text-400">v{{ file.versionNumber || 1 }}</span>
                             </td>
                             <td style="white-space: nowrap;">
                                 <div class="flex items-center gap-2">
