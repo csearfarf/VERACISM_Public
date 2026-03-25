@@ -147,6 +147,8 @@ namespace VERACISMAPI.Controllers
     public async Task<IActionResult> Scan(
       [FromForm(Name = "FILES")] List<IFormFile> files,
       [FromForm] string? studentNumber,
+      [FromForm] long? parentReportId,
+      [FromForm] string? documentLabel,
       CancellationToken ct)
     {
       if (files is null || files.Count == 0)
@@ -207,6 +209,23 @@ namespace VERACISMAPI.Controllers
           return BadRequest(new { error = "student_not_found", studentNumber });
         }
         _log.LogInformation("Student found: {StudentId} - {FullName}", student.StudentId, student.FullName);
+      }
+
+      // Resolve versioning: if parentReportId provided, validate and find root
+      long? resolvedParentId = null;
+      string? resolvedDocumentLabel = documentLabel;
+
+      if (parentReportId.HasValue)
+      {
+        var parentReport = await _reportRepo.GetByIdAsync(parentReportId.Value);
+        if (parentReport == null)
+          return BadRequest(new { error = "parent_report_not_found", parentReportId });
+        if (parentReport.TenantId != tenantId)
+          return BadRequest(new { error = "parent_report_tenant_mismatch" });
+
+        // Star pattern: always point to root (resolve one level if needed)
+        resolvedParentId = parentReport.ParentReportId ?? parentReport.ReportId;
+        resolvedDocumentLabel ??= parentReport.DocumentLabel;
       }
 
       var results = new List<object>(files.Count);
@@ -291,6 +310,12 @@ namespace VERACISMAPI.Controllers
 
           // Step 4: Create Report record in database
           var mimeType = f.ContentType ?? "application/octet-stream";
+
+          // Compute next version number for this file (inside loop so batch uploads get sequential versions)
+          int nextVersionNumber = 1;
+          if (resolvedParentId.HasValue)
+            nextVersionNumber = await _reportRepo.GetNextVersionNumberAsync(resolvedParentId.Value);
+
           var createReportRequest = new CreateReportRequest
           {
             TenantId = tenantId,
@@ -301,7 +326,10 @@ namespace VERACISMAPI.Controllers
             ByteSize = f.Length,
             Sha256 = sha256Hash,
             Status = 1, // Processing
-            CreatedBy = currentUserId
+            CreatedBy = currentUserId,
+            ParentReportId = resolvedParentId,
+            VersionNumber = nextVersionNumber,
+            DocumentLabel = resolvedDocumentLabel
           };
 
           var report = await _reportRepo.CreateAsync(createReportRequest);

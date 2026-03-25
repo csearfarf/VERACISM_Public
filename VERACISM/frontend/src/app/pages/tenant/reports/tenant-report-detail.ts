@@ -1,6 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { CardModule } from 'primeng/card';
 import { ButtonModule } from 'primeng/button';
 import { TagModule } from 'primeng/tag';
@@ -10,7 +10,7 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { MessageModule } from 'primeng/message';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import { FileService, VerificationLogEntry } from '../../../services/file.service';
+import { FileService, VerificationLogEntry, VersionHistoryResponse } from '../../../services/file.service';
 import { FileViewerModalComponent } from '../../../components/file-viewer-modal/file-viewer-modal.component';
 
 interface PdfAnalysisData {
@@ -26,6 +26,7 @@ interface PdfAnalysisData {
     standalone: true,
     imports: [
         CommonModule,
+        RouterModule,
         CardModule,
         ButtonModule,
         TagModule,
@@ -55,6 +56,10 @@ export class TenantReportDetail implements OnInit {
     verificationLoading = false;
     verificationError = '';
 
+    // Version history state
+    versionHistory: VersionHistoryResponse | null = null;
+    versionHistoryLoading = false;
+
     // File viewer modal
     showViewerModal = false;
 
@@ -83,6 +88,7 @@ export class TenantReportDetail implements OnInit {
                     if (found.cid) {
                         this.loadVerificationLog(found.cid);
                     }
+                    this.loadVersionHistory(reportId);
                 } else {
                     this.loading = false;
                     this.errorMessage = `Report #${reportId} not found.`;
@@ -92,6 +98,19 @@ export class TenantReportDetail implements OnInit {
                 console.error('Error loading report:', err);
                 this.loading = false;
                 this.errorMessage = 'Failed to load report details. Please try again.';
+            }
+        });
+    }
+
+    loadVersionHistory(reportId: number) {
+        this.versionHistoryLoading = true;
+        this.fileService.getVersionHistory(reportId).subscribe({
+            next: (history) => {
+                this.versionHistory = history;
+                this.versionHistoryLoading = false;
+            },
+            error: () => {
+                this.versionHistoryLoading = false;
             }
         });
     }

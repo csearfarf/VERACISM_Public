@@ -19,6 +19,8 @@ export interface VerificationLogEntry {
 export interface ScanRequest {
     files: File[];
     studentNumber?: string;
+    parentReportId?: number;
+    documentLabel?: string;
 }
 
 export interface ScanResult {
@@ -94,7 +96,19 @@ export interface ReportResponse {
             scannedAt: string;
         }>;
         threatLevel: string;
+        parentReportId?: number;
+        versionNumber?: number;
+        documentLabel?: string;
+        totalVersions?: number;
+        isLatestVersion?: boolean;
     }>;
+}
+
+export interface VersionHistoryResponse {
+    rootReportId: number;
+    documentLabel: string | null;
+    totalVersions: number;
+    versions: ReportResponse['reports'];
 }
 
 @Injectable({
@@ -131,6 +145,14 @@ export class FileService {
                 if (request.studentNumber) {
                     console.log('🎓 Adding student number:', request.studentNumber);
                     formData.append('studentNumber', request.studentNumber);
+                }
+
+                // Add versioning fields if provided
+                if (request.parentReportId != null) {
+                    formData.append('parentReportId', request.parentReportId.toString());
+                }
+                if (request.documentLabel) {
+                    formData.append('documentLabel', request.documentLabel);
                 }
 
                 // Log FormData contents
@@ -171,6 +193,41 @@ export class FileService {
 
                 return this.http.get<ReportResponse>(
                     `${this.apiUrl}/Reports/my-reports?page=${page}&pageSize=${pageSize}`,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    /**
+     * Get the full version history chain for a report
+     */
+    getVersionHistory(reportId: number): Observable<VersionHistoryResponse> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`,
+                    'Accept': 'application/json'
+                });
+                return this.http.get<VersionHistoryResponse>(
+                    `${this.apiUrl}/Reports/${reportId}/versions`,
+                    { headers }
+                );
+            })
+        );
+    }
+
+    /**
+     * Soft-delete a report and its entire version chain (status = 4)
+     */
+    deleteReport(reportId: number): Observable<{ deleted: boolean; versionsAffected: number }> {
+        return this.auth.getAccessTokenSilently().pipe(
+            switchMap(token => {
+                const headers = new HttpHeaders({
+                    'Authorization': `Bearer ${token}`
+                });
+                return this.http.delete<{ deleted: boolean; versionsAffected: number }>(
+                    `${this.apiUrl}/Reports/${reportId}`,
                     { headers }
                 );
             })

@@ -37,28 +37,31 @@ public class ReportsController : ControllerBase
         try
         {
             // Enforce tenant isolation: non-admin users may only view their own tenant's reports
-            var isAdmin = User.HasClaim(c =>
-                (c.Type == "https://veracism.com/role" && (c.Value == "admin" || c.Value == "admins")) ||
-                (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+            // Resolve the current user from the database — this is the single source of truth for role
+            var auth0UserId = User.FindFirst("sub")?.Value
+                ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrEmpty(auth0UserId))
+                return Unauthorized(new { error = "Invalid token" });
+
+            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+            if (callerUser == null)
+                return Unauthorized(new { error = "User not found" });
+
+            // DB Role "1" = admin/SuperAdmin
+            var isAdmin = callerUser.Role == "1";
 
             if (!isAdmin)
             {
-                var auth0UserId = User.FindFirst("sub")?.Value
-                    ?? User.FindFirst("https://veracism.com/user_id")?.Value
-                    ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
-                if (string.IsNullOrEmpty(auth0UserId))
-                    return Unauthorized(new { error = "Invalid token" });
-
-                var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
-                if (callerUser?.TenantId != tenantId)
+                if (callerUser.TenantId != tenantId)
                     return Forbid();
             }
 
             _logger.LogInformation("Getting reports for tenant: {TenantId}, Page: {Page}, PageSize: {PageSize}",
                 tenantId, page, pageSize);
 
-            var result = await _reportRepo.GetReportsByTenantIdAsync(tenantId, page, pageSize);
+            var result = await _reportRepo.GetReportsByTenantIdAsync(tenantId, page, pageSize, latestOnly: true, includeDeleted: isAdmin);
 
             return Ok(new
             {
@@ -99,7 +102,16 @@ public class ReportsController : ControllerBase
                 return NotFound(new { error = "User not found" });
             }
 
-            var result = await _reportRepo.GetReportsByCreatedByAsync(userId, page, pageSize);
+            // Resolve admin status from DB rather than JWT claims
+            var auth0UserIdForAdmin = User.FindFirst("sub")?.Value
+                ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var callerForAdmin = auth0UserIdForAdmin != null
+                ? await _userRepo.GetByAuth0UserIdAsync(auth0UserIdForAdmin)
+                : null;
+            var isAdminForUser = callerForAdmin?.Role == "1";
+
+            var result = await _reportRepo.GetReportsByCreatedByAsync(userId, page, pageSize, latestOnly: true, includeDeleted: isAdminForUser);
 
             return Ok(new
             {
@@ -212,6 +224,126 @@ public class ReportsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error getting report: {ReportId}", reportId);
+            return StatusCode(500, new { error = "Internal server error", details = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Get the full version history for a document chain containing the specified report
+    /// </summary>
+    /// <param name="reportId">Any report ID in the chain (root or child version)</param>
+    [HttpGet("{reportId}/versions")]
+    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetVersionHistory(long reportId)
+    {
+        try
+        {
+            // Verify the report exists and belongs to this tenant
+            var report = await _reportRepo.GetByIdAsync(reportId);
+            if (report == null)
+                return NotFound(new { error = "Report not found" });
+
+            // Resolve admin status from DB rather than JWT claims
+            var auth0UserId = User.FindFirst("sub")?.Value
+                ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrEmpty(auth0UserId))
+                return Unauthorized(new { error = "Invalid token" });
+
+            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+            if (callerUser == null)
+                return Unauthorized(new { error = "User not found" });
+
+            var isAdmin = callerUser.Role == "1";
+
+            if (!isAdmin)
+            {
+                if (callerUser.TenantId != report.TenantId)
+                    return Forbid();
+            }
+
+            var versions = await _reportRepo.GetVersionHistoryAsync(reportId);
+            var rootReportId = report.ParentReportId ?? report.ReportId;
+
+            return Ok(new
+            {
+                rootReportId,
+                documentLabel = versions.FirstOrDefault()?.DocumentLabel,
+                totalVersions = versions.Select(v => v.ReportId).Distinct().Count(),
+                versions
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting version history for report: {ReportId}", reportId);
+            return StatusCode(500, new { error = "Internal server error", details = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Soft-delete a report (and its entire version chain) by setting status = 4.
+    /// Only the owning tenant can delete their own reports.
+    /// </summary>
+    /// <param name="reportId">Any report ID in the chain (root or child)</param>
+    [HttpDelete("{reportId}")]
+    [Authorize(Policy = "TenantOnly")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteReport(long reportId)
+    {
+        try
+        {
+            var auth0UserId = User.FindFirst("sub")?.Value
+                ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrEmpty(auth0UserId))
+                return Unauthorized(new { error = "Invalid token" });
+
+            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+            if (callerUser?.TenantId == null)
+                return Forbid();
+
+            var affected = await _reportRepo.SoftDeleteChainAsync(reportId, callerUser.TenantId.Value);
+            if (affected == 0)
+                return NotFound(new { error = "Report not found or does not belong to your tenant" });
+
+            _logger.LogInformation("Soft-deleted report chain for reportId={ReportId} by user={UserId}",
+                reportId, callerUser.Id);
+
+            return Ok(new { deleted = true, versionsAffected = affected });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error soft-deleting report: {ReportId}", reportId);
+            return StatusCode(500, new { error = "Internal server error" });
+        }
+    }
+
+    /// <summary>
+    /// Get the latest version of the document chain containing the specified report
+    /// </summary>
+    /// <param name="reportId">Any report ID in the chain</param>
+    [HttpGet("{reportId}/latest")]
+    [ProducesResponseType(typeof(ReportWithScanResultsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetLatestVersion(long reportId)
+    {
+        try
+        {
+            var versions = await _reportRepo.GetVersionHistoryAsync(reportId);
+            if (versions.Count == 0)
+                return NotFound(new { error = "Report not found" });
+
+            var latest = versions.OrderByDescending(v => v.VersionNumber).First();
+            return Ok(latest);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting latest version for report: {ReportId}", reportId);
             return StatusCode(500, new { error = "Internal server error", details = ex.Message });
         }
     }

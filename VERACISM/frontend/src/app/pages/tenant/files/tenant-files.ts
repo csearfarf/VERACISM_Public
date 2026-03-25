@@ -7,16 +7,18 @@ import { IntegrationGuideWidget } from './components/integrationguidewidget';
 import { FileViewerModalComponent } from '../../../components/file-viewer-modal/file-viewer-modal.component';
 import { FileService } from '../../../services/file.service';
 import { HttpEventType } from '@angular/common/http';
-import { MessageService } from 'primeng/api';
+import { MessageService, ConfirmationService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
 
 @Component({
     selector: 'app-tenant-files',
     standalone: true,
-    imports: [CommonModule, UploadConfigWidget, FileUploadWidget, FilesTableWidget, IntegrationGuideWidget, ToastModule, FileViewerModalComponent],
-    providers: [MessageService],
+    imports: [CommonModule, UploadConfigWidget, FileUploadWidget, FilesTableWidget, IntegrationGuideWidget, ToastModule, ConfirmDialogModule, FileViewerModalComponent],
+    providers: [MessageService, ConfirmationService],
     template: `
         <p-toast></p-toast>
+        <p-confirmdialog></p-confirmdialog>
         <app-file-viewer-modal 
             [visible]="showViewerModal" 
             [cid]="selectedFileCid" 
@@ -39,7 +41,10 @@ import { ToastModule } from 'primeng/toast';
                     [uploading]="uploading"
                     [uploadProgress]="uploadProgress"
                     [uploadStatus]="uploadStatus"
-                    (onUpload)="handleFileUpload($event)" />
+                    [parentReportId]="versionModeParentId"
+                    [documentLabel]="versionModeLabel"
+                    (onUpload)="handleFileUpload($event)"
+                    (onClearVersionMode)="clearVersionMode()" />
             </div>
             <div class="col-span-12 lg:col-span-4">
                 <app-integration-guide-widget />
@@ -49,9 +54,11 @@ import { ToastModule } from 'primeng/toast';
             <div class="col-span-12">
                 <app-files-table-widget
                     [files]="files"
+                    [currentUserTenantId]="currentUserTenantId"
                     (onViewFile)="viewFile($event)"
                     (onDownloadFile)="downloadFile($event)"
-                    (onDeleteFile)="deleteFile($event)" />
+                    (onDeleteFile)="deleteFile($event)"
+                    (onUploadNewVersion)="startVersionMode($event)" />
             </div>
         </div>
     `
@@ -59,6 +66,7 @@ import { ToastModule } from 'primeng/toast';
 export class TenantFiles implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
+    private confirmationService = inject(ConfirmationService);
 
     files: any[] = [];
     uploading: boolean = false;
@@ -71,8 +79,19 @@ export class TenantFiles implements OnInit {
     selectedFilename: string = '';
     selectedFileMimeType: string = '';
 
+    // Version mode
+    versionModeParentId?: number;
+    versionModeLabel?: string;
+
+    // Current user context (for ownership guard)
+    currentUserTenantId: number = 0;
+
     ngOnInit() {
         this.loadFiles();
+        this.fileService.getMe().subscribe({
+            next: (user) => { this.currentUserTenantId = user.tenantId ?? 0; },
+            error: () => {} // non-critical; button guard defaults to permissive when 0
+        });
     }
 
     loadFiles() {
@@ -81,6 +100,7 @@ export class TenantFiles implements OnInit {
                 // Map report data to table format
                 this.files = response.reports.map(report => ({
                     reportId: report.reportId,
+                    tenantId: report.tenantId,
                     filename: report.filename,
                     mimeType: report.mimeType,
                     sha256: report.sha256,
@@ -92,7 +112,12 @@ export class TenantFiles implements OnInit {
                     createdAt: report.createdAt,
                     createdByEmail: report.createdByEmail,
                     createdByName: report.createdByName,
-                    scanResults: report.scanResults
+                    scanResults: report.scanResults,
+                    parentReportId: report.parentReportId,
+                    versionNumber: report.versionNumber ?? 1,
+                    documentLabel: report.documentLabel,
+                    totalVersions: report.totalVersions ?? 1,
+                    isLatestVersion: report.isLatestVersion ?? true
                 }));
             },
             error: (error) => {
@@ -106,14 +131,16 @@ export class TenantFiles implements OnInit {
         });
     }
 
-    handleFileUpload(event: { files: File[], studentNumber: string }) {
+    handleFileUpload(event: { files: File[], studentNumber: string, parentReportId?: number, documentLabel?: string }) {
         this.uploading = true;
         this.uploadProgress = 0;
         this.uploadStatus = 'Preparing upload...';
 
         const request = {
             files: event.files,
-            studentNumber: event.studentNumber || undefined
+            studentNumber: event.studentNumber || undefined,
+            parentReportId: event.parentReportId,
+            documentLabel: event.documentLabel
         };
 
         this.fileService.uploadFiles(request).subscribe({
@@ -160,10 +187,11 @@ export class TenantFiles implements OnInit {
                         });
                     }
 
-                    // Reload file list
+                    // Reload file list and clear version mode
                     setTimeout(() => {
                         this.uploading = false;
                         this.uploadProgress = 0;
+                        this.clearVersionMode();
                         this.loadFiles();
                     }, 1000);
                 }
@@ -181,6 +209,22 @@ export class TenantFiles implements OnInit {
                 });
             }
         });
+    }
+
+    startVersionMode(file: any) {
+        this.versionModeParentId = file.reportId;
+        this.versionModeLabel = file.documentLabel || file.filename;
+        this.messageService.add({
+            severity: 'info',
+            summary: 'New Version Mode',
+            detail: `Select a file to upload as a new version of "${this.versionModeLabel}"`,
+            life: 4000
+        });
+    }
+
+    clearVersionMode() {
+        this.versionModeParentId = undefined;
+        this.versionModeLabel = undefined;
     }
 
     viewFile(file: any) {
@@ -261,13 +305,51 @@ export class TenantFiles implements OnInit {
     }
 
     deleteFile(file: any) {
-        console.log('Delete file:', file);
-        // TODO: Implement delete functionality
-        this.messageService.add({
-            severity: 'info',
-            summary: 'Delete',
-            detail: 'Delete functionality coming soon',
-            life: 3000
+        const totalVersions = file.totalVersions ?? 1;
+        const label = file.documentLabel || file.filename;
+
+        if (totalVersions > 1) {
+            this.confirmationService.confirm({
+                header: 'Delete All Versions',
+                message: `This document has ${totalVersions} versions. Deleting "${label}" will mark all ${totalVersions} versions as deleted. This action cannot be undone. Are you sure?`,
+                icon: 'pi pi-exclamation-triangle',
+                acceptButtonStyleClass: 'p-button-danger',
+                acceptLabel: 'Delete All Versions',
+                rejectLabel: 'Cancel',
+                accept: () => this.performDelete(file)
+            });
+        } else {
+            this.confirmationService.confirm({
+                header: 'Delete File',
+                message: `Are you sure you want to delete "${file.filename}"? This action cannot be undone.`,
+                icon: 'pi pi-exclamation-triangle',
+                acceptButtonStyleClass: 'p-button-danger',
+                acceptLabel: 'Delete',
+                rejectLabel: 'Cancel',
+                accept: () => this.performDelete(file)
+            });
+        }
+    }
+
+    private performDelete(file: any) {
+        this.fileService.deleteReport(file.reportId).subscribe({
+            next: () => {
+                this.messageService.add({
+                    severity: 'success',
+                    summary: 'Deleted',
+                    detail: `"${file.filename}" has been deleted`,
+                    life: 4000
+                });
+                this.loadFiles();
+            },
+            error: (error: any) => {
+                this.messageService.add({
+                    severity: 'error',
+                    summary: 'Delete Failed',
+                    detail: error.error?.error || 'Failed to delete the file',
+                    life: 5000
+                });
+            }
         });
     }
 }

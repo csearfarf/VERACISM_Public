@@ -96,7 +96,7 @@ const AVAILABLE_SCOPES = [
                             <p-sortIcon field="displayName" />
                         </th>
                         <th style="min-width:20rem">Scopes</th>
-                        <th style="min-width:10rem"></th>
+                        <th style="min-width:10rem">Actions</th>
                     </tr>
                 </ng-template>
 

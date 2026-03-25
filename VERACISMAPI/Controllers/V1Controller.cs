@@ -180,6 +180,8 @@ public class V1Controller : ControllerBase
     public async Task<IActionResult> ScanUpload(
         [FromForm(Name = "FILES")] List<IFormFile> files,
         [FromForm] string? studentNumber,
+        [FromForm] long? parentReportId,
+        [FromForm] string? documentLabel,
         CancellationToken ct)
     {
         if (!HasScope("write:reports"))
@@ -201,6 +203,23 @@ public class V1Controller : ControllerBase
             student = await _studentRepo.GetByStudentNumberAsync(tenantId, studentNumber);
             if (student == null)
                 return BadRequest(new { error = "student_not_found", studentNumber });
+        }
+
+        // Resolve versioning parent (validate tenant ownership, resolve to root)
+        long? resolvedParentId = null;
+        string? resolvedDocumentLabel = documentLabel;
+
+        if (parentReportId.HasValue)
+        {
+            var parentReport = await _reportRepo.GetByIdAsync(parentReportId.Value);
+            if (parentReport == null)
+                return BadRequest(new { error = "parent_report_not_found", parentReportId });
+            if (parentReport.TenantId != tenantId)
+                return Forbid();  // API key cannot version another tenant's report
+
+            // Star pattern: always point to root
+            resolvedParentId = parentReport.ParentReportId ?? parentReport.ReportId;
+            resolvedDocumentLabel ??= parentReport.DocumentLabel;
         }
 
         var results = new List<object>(files.Count);
@@ -247,6 +266,10 @@ public class V1Controller : ControllerBase
 
                 var threatLevel = DetermineThreatLevelV1(clamResult.Infected, yaraResult, pdfAnalysis);
 
+                int nextVersionNumber = 1;
+                if (resolvedParentId.HasValue)
+                    nextVersionNumber = await _reportRepo.GetNextVersionNumberAsync(resolvedParentId.Value);
+
                 var report = await _reportRepo.CreateAsync(new CreateReportRequest
                 {
                     TenantId = tenantId,
@@ -257,7 +280,10 @@ public class V1Controller : ControllerBase
                     ByteSize = f.Length,
                     Sha256 = sha256Hash,
                     Status = 1,
-                    CreatedBy = Guid.TryParse(User.FindFirst("user_id")?.Value, out var uid) ? uid : Guid.Empty
+                    CreatedBy = Guid.TryParse(User.FindFirst("user_id")?.Value, out var uid) ? uid : Guid.Empty,
+                    ParentReportId = resolvedParentId,
+                    VersionNumber = nextVersionNumber,
+                    DocumentLabel = resolvedDocumentLabel
                 });
 
                 await _scanResultRepo.CreateAsync(new CreateScanResultRequest
@@ -349,7 +375,10 @@ public class V1Controller : ControllerBase
                     threatLevel,
                     lighthouse = new { uploaded = lighthouseCid != null, cid = lighthouseCid },
                     sha256 = Convert.ToHexString(sha256Hash),
-                    verificationUrl = lighthouseCid != null ? $"/verify/{lighthouseCid}" : null
+                    verificationUrl = lighthouseCid != null ? $"/verify/{lighthouseCid}" : null,
+                    versionNumber = nextVersionNumber,
+                    parentReportId = resolvedParentId,
+                    documentLabel = resolvedDocumentLabel
                 });
             }
 
