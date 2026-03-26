@@ -164,7 +164,11 @@ const AVAILABLE_SCOPES = [
                 <ng-template #emptymessage>
                     <tr>
                         <td colspan="7" class="text-center py-8 text-600">
-                            No API keys yet. Click "New API Key" to create one.
+                            @if (clients.length === 0) {
+                                No API keys yet. Click "New API Key" to create one.
+                            } @else {
+                                No API keys match your current filters.
+                            }
                         </td>
                     </tr>
                 </ng-template>

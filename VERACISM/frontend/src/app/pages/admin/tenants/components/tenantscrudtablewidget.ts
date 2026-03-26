@@ -215,8 +215,6 @@ export class TenantsCrudTableWidget implements OnInit {
                 this.roleOptions = uniqueRoles.map(r => ({ label: r, value: r }));
 
                 this.applyFilters();
-
-                console.log('Loaded tenant users:', this.filteredUsers);
             },
             error: (error) => {
                 console.error('Error loading users:', error);

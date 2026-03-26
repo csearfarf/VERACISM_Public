@@ -277,9 +277,12 @@ public class VerifyController : ControllerBase
     private async Task<IActionResult> PerformVerificationCheckAsync(
         string cid, string verifiedBy, CancellationToken ct)
     {
-        // 1 ── look up stored report
+        // 1 ── look up stored report — abort early if CID is not registered
         var report = await _reportRepo.GetByCidAsync(cid);
-        var storedSha256Hex = report != null ? Convert.ToHexString(report.Sha256) : null;
+        if (report == null)
+            return NotFound(new { error = "CID not found in VERACISM" });
+
+        var storedSha256Hex = Convert.ToHexString(report.Sha256);
 
         // 2 ── fetch file from Lighthouse (best-effort)
         string? computedSha256Hex = null;
@@ -305,8 +308,7 @@ public class VerifyController : ControllerBase
                     hashBytes = sha.ComputeHash(fileBytes);
                 computedSha256Hex = Convert.ToHexString(hashBytes);
 
-                if (storedSha256Hex != null)
-                    sha256Match = string.Equals(computedSha256Hex, storedSha256Hex, StringComparison.OrdinalIgnoreCase);
+                sha256Match = string.Equals(computedSha256Hex, storedSha256Hex, StringComparison.OrdinalIgnoreCase);
 
                 // Write VerificationLog if we have a report
                 if (report != null)
@@ -332,7 +334,7 @@ public class VerifyController : ControllerBase
         }
         catch (Exception ex)
         {
-            lighthouseError = ex.Message;
+            lighthouseError = "Lighthouse unavailable";
             _logger.LogWarning(ex, "Lighthouse fetch failed during verification check for CID={Cid}", cid);
         }
 

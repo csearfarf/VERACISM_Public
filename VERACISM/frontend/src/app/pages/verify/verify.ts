@@ -209,11 +209,7 @@ export class VerifyPage implements OnInit, OnDestroy {
             if (isAuth && this.cid()) {
                 this.loadVerifyAccess();
             } else if (!isAuth) {
-                // Allow unauthenticated users to verify and auto-run the public check
                 this.canVerify.set(true);
-                if (this.cid()) {
-                    this.runPublicCheck();
-                }
             }
         });
     }
@@ -254,23 +250,6 @@ export class VerifyPage implements OnInit, OnDestroy {
         this.fileService.getVerifyAccess(this.cid()).subscribe({
             next: (res) => this.canVerify.set(res.canVerify),
             error: ()   => this.canVerify.set(false)
-        });
-    }
-
-    /** Run the public (unauthenticated) verification check automatically on page load. */
-    private runPublicCheck(): void {
-        this.isChecking.set(true);
-        this.checkResult.set(null);
-
-        this.fileService.checkVerificationPublic(this.cid()).subscribe({
-            next: (result) => {
-                this.checkResult.set(result);
-                this.isChecking.set(false);
-                this.loadVerificationLog();
-            },
-            error: () => {
-                this.isChecking.set(false);
-            }
         });
     }
 
