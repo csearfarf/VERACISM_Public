@@ -78,6 +78,9 @@ public class YaraRulesController : ControllerBase
             Directory.CreateDirectory(_rulesDir);
 
         var safeFilename = Path.GetFileName(ruleset.FileName);
+        if (!IsValidFilename(safeFilename))
+            return BadRequest(new { error = "Invalid filename. Only .yar files with safe names are allowed." });
+
         var destPath     = Path.Combine(_rulesDir, safeFilename);
 
         await using var stream = new FileStream(destPath, FileMode.Create, FileAccess.Write);
@@ -332,7 +335,9 @@ public class YaraRulesController : ControllerBase
         !name.Contains('/') &&
         !name.Contains('\\') &&
         !name.Contains('\r') &&
-        !name.Contains('\n');
+        !name.Contains('\n') &&
+        (name.EndsWith(".yar", StringComparison.OrdinalIgnoreCase) ||
+         name.EndsWith(".yar.disabled", StringComparison.OrdinalIgnoreCase));
 
     private bool IsWithinRulesDir(string path)
     {

@@ -245,10 +245,8 @@ public class VerifyController : ControllerBase
                 return Forbid();
         }
 
-        // 2 ── resolve verified-by identity from JWT claims
-        var verifiedBy = User.FindFirst("sub")?.Value
-            ?? User.FindFirst("https://veracism.com/email")?.Value
-            ?? "authenticated";
+        // 2 ── use a coarse, non-PII label (JWT sub/email must not be stored in the public log)
+        var verifiedBy = "authenticated";
 
         // 3 ── delegate to shared verification logic
         return await PerformVerificationCheckAsync(cid, verifiedBy, ct);
@@ -303,29 +301,37 @@ public class VerifyController : ControllerBase
             if (response.IsSuccessStatusCode)
             {
                 inLighthouse = true;
-                var fileBytes    = await response.Content.ReadAsByteArrayAsync(ct);
                 byte[] hashBytes;
                 using (var sha = System.Security.Cryptography.SHA256.Create())
-                    hashBytes = sha.ComputeHash(fileBytes);
+                await using (var stream = await response.Content.ReadAsStreamAsync(ct))
+                    hashBytes = await sha.ComputeHashAsync(stream, ct);
                 computedSha256Hex = Convert.ToHexString(hashBytes);
 
                 sha256Match = string.Equals(computedSha256Hex, storedSha256Hex, StringComparison.OrdinalIgnoreCase);
 
-                // Write VerificationLog if we have a report
+                // Persist VerificationLog in a separate try/catch so a DB failure does NOT
+                // clobber lighthouseError or alter the verification result.
                 if (report != null)
                 {
-                    string? filfoxRefForLog = null;
-                    try { filfoxRefForLog = await _filfoxService.GetFilfoxUrlAsync(cid, ct); } catch { /* best-effort */ }
-
-                    await _verificationLogRepo.CreateAsync(new CreateVerificationLogRequest
+                    try
                     {
-                        ReportId      = report.ReportId,
-                        CidChecked    = cid,
-                        Sha256Checked = hashBytes,
-                        IsMatch       = sha256Match ?? false,
-                        FilfoxRef     = filfoxRefForLog,
-                        VerifiedBy    = verifiedBy
-                    });
+                        string? filfoxRefForLog = null;
+                        try { filfoxRefForLog = await _filfoxService.GetFilfoxUrlAsync(cid, ct); } catch { /* best-effort */ }
+
+                        await _verificationLogRepo.CreateAsync(new CreateVerificationLogRequest
+                        {
+                            ReportId      = report.ReportId,
+                            CidChecked    = cid,
+                            Sha256Checked = hashBytes,
+                            IsMatch       = sha256Match ?? false,
+                            FilfoxRef     = filfoxRefForLog,
+                            VerifiedBy    = verifiedBy
+                        });
+                    }
+                    catch (Exception dbEx)
+                    {
+                        _logger.LogWarning(dbEx, "Failed to persist verification log for CID={Cid}", LogSanitizer.Sanitize(cid));
+                    }
                 }
             }
             else

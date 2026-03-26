@@ -10,6 +10,9 @@ public static class LogSanitizer
         if (string.IsNullOrWhiteSpace(email)) return "";
         var at = email.IndexOf('@');
         if (at <= 0) return "***";
-        return email[0] + "***" + email[at..];
+        var domain = email[(at + 1)..]
+            .Replace("\r", "").Replace("\n", "").Replace("\t", " ").Trim();
+        var safeDomain = string.IsNullOrEmpty(domain) ? "@***" : "@" + domain;
+        return email[0] + "***" + safeDomain;
     }
 }

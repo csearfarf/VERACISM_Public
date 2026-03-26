@@ -236,8 +236,12 @@ public class V1Controller : ControllerBase
                     continue;
                 }
 
-                var safeFileName = Path.GetFileName(f.FileName);
-                var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{safeFileName}");
+                var safeFileName = Path.GetFileName(f.FileName); // kept for logs/metadata only
+                var rawExt = Path.GetExtension(f.FileName);
+                var safeExt = rawExt.Length > 1 && rawExt.Length <= 10 &&
+                              rawExt.All(c => char.IsLetter(c) || c == '.')
+                    ? rawExt.ToLowerInvariant() : "";
+                var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}{safeExt}");
                 var resolvedTempPath = Path.GetFullPath(tempPath);
                 var resolvedTempBase = Path.GetFullPath(Path.GetTempPath());
                 if (!resolvedTempPath.StartsWith(resolvedTempBase, StringComparison.OrdinalIgnoreCase))
