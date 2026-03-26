@@ -235,7 +235,8 @@ public class V1Controller : ControllerBase
                     continue;
                 }
 
-                var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{f.FileName}");
+                var safeFileName = Path.GetFileName(f.FileName);
+                var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{safeFileName}");
                 tempFiles.Add(tempPath);
 
                 using (var targetFs = System.IO.File.Create(tempPath))

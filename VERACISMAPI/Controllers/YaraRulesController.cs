@@ -101,6 +101,9 @@ public class YaraRulesController : ControllerBase
         var enabledPath  = Path.Combine(_rulesDir, baseName);
         var disabledPath = enabledPath + ".disabled";
 
+        if (!IsWithinRulesDir(enabledPath) || !IsWithinRulesDir(disabledPath))
+            return BadRequest(new { error = "Invalid rule file path." });
+
         if (System.IO.File.Exists(enabledPath))
         {
             System.IO.File.Move(enabledPath, disabledPath);
@@ -131,6 +134,9 @@ public class YaraRulesController : ControllerBase
         var fullPath     = Path.Combine(_rulesDir, filename);
         var disabledPath = fullPath.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
             ? fullPath : fullPath + ".disabled";
+
+        if (!IsWithinRulesDir(fullPath) || !IsWithinRulesDir(disabledPath))
+            return BadRequest(new { error = "Invalid rule file path." });
 
         if (System.IO.File.Exists(fullPath))
         {
@@ -323,6 +329,13 @@ public class YaraRulesController : ControllerBase
         !name.Contains("..") &&
         !name.Contains('/') &&
         !name.Contains('\\');
+
+    private bool IsWithinRulesDir(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var baseDir = Path.GetFullPath(_rulesDir + Path.DirectorySeparatorChar);
+        return fullPath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase);
+    }
 
     private async Task<(List<object> matches, string rawOutput)> RunYaraAsync(
         string rulesFile, string targetFile, CancellationToken ct = default)

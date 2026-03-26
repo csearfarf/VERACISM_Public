@@ -839,9 +839,9 @@ public class UsersController : ControllerBase
 
       // Send branded VERACISM invite email — best-effort
       try { await _emailService.SendTenantInviteEmailAsync(request.Email, request.DisplayName, caller.DisplayName ?? caller.Email); }
-      catch (Exception ex) { _logger.LogWarning(ex, "Could not send invite email for {Email}", request.Email); }
+      catch (Exception ex) { _logger.LogWarning(ex, "Could not send invite email"); }
 
-      _logger.LogInformation("Tenant user invited: {Email} in tenant {TenantId}", request.Email, tenantId);
+      _logger.LogInformation("Tenant user invited in tenant {TenantId}", tenantId);
       await AuditAsync("tenant_user.invited", "User", createdUser.Id, tenantId,
           new { email = createdUser.Email, displayName = createdUser.DisplayName, tenantId });
 
@@ -922,9 +922,9 @@ public class UsersController : ControllerBase
       var createdUser = await _userRepository.CreateAsync(user);
 
       try { await _emailService.SendTenantInviteEmailAsync(request.Email, request.DisplayName, invitedByName); }
-      catch (Exception ex) { _logger.LogWarning(ex, "Could not send invite email for {Email}", request.Email); }
+      catch (Exception ex) { _logger.LogWarning(ex, "Could not send invite email"); }
 
-      _logger.LogInformation("Admin invited tenant user: {Email} in tenant {TenantId}", request.Email, resolvedTenantId);
+      _logger.LogInformation("Admin invited tenant user in tenant {TenantId}", resolvedTenantId);
       await AuditAsync("tenant_user.invited", "User", createdUser.Id, resolvedTenantId,
           new { email = createdUser.Email, displayName = createdUser.DisplayName, tenantId = resolvedTenantId, invitedBy = invitedByName });
       return CreatedAtAction(nameof(GetById), new { id = createdUser.Id }, MapToUserResponse(createdUser));
