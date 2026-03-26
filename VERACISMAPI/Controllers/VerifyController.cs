@@ -222,9 +222,8 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
-        // 1 ── look up stored report
+        // 1 ── look up stored report for tenant isolation check
         var report = await _reportRepo.GetByCidAsync(cid);
-        var storedSha256Hex = report != null ? Convert.ToHexString(report.Sha256) : null;
 
         // ── Tenant isolation: non-admins may only verify their own reports ──
         var isAdmin = User.HasClaim(c =>
@@ -244,6 +243,43 @@ public class VerifyController : ControllerBase
             if (callerUser == null || callerUser.TenantId != report.TenantId)
                 return Forbid();
         }
+
+        // 2 ── resolve verified-by identity from JWT claims
+        var verifiedBy = User.FindFirst("sub")?.Value
+            ?? User.FindFirst("https://veracism.com/email")?.Value
+            ?? "authenticated";
+
+        // 3 ── delegate to shared verification logic
+        return await PerformVerificationCheckAsync(cid, verifiedBy, ct);
+    }
+
+    /// <summary>
+    /// Public (anonymous) live verification — fetches from Lighthouse, computes SHA-256, checks Filfox.
+    /// No authentication required. Intended for employers and external document verifiers.
+    /// </summary>
+    [HttpGet("public-check/{cid}")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> PublicCheckVerification([FromRoute] string cid, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(cid))
+            return BadRequest(new { error = "CID is required" });
+
+        return await PerformVerificationCheckAsync(cid, "public", ct);
+    }
+
+    /// <summary>
+    /// Shared verification logic used by both authenticated and public check endpoints.
+    /// Fetches file from Lighthouse, computes SHA-256, compares to stored hash, checks Filfox,
+    /// writes a VerificationLog entry, and returns the verification result.
+    /// </summary>
+    private async Task<IActionResult> PerformVerificationCheckAsync(
+        string cid, string verifiedBy, CancellationToken ct)
+    {
+        // 1 ── look up stored report
+        var report = await _reportRepo.GetByCidAsync(cid);
+        var storedSha256Hex = report != null ? Convert.ToHexString(report.Sha256) : null;
 
         // 2 ── fetch file from Lighthouse (best-effort)
         string? computedSha256Hex = null;
@@ -278,10 +314,6 @@ public class VerifyController : ControllerBase
                     string? filfoxRefForLog = null;
                     try { filfoxRefForLog = await _filfoxService.GetFilfoxUrlAsync(cid, ct); } catch { /* best-effort */ }
 
-                    var verifiedBy = User.FindFirst("sub")?.Value
-                        ?? User.FindFirst("https://veracism.com/email")?.Value
-                        ?? "authenticated";
-
                     await _verificationLogRepo.CreateAsync(new CreateVerificationLogRequest
                     {
                         ReportId      = report.ReportId,
@@ -301,7 +333,7 @@ public class VerifyController : ControllerBase
         catch (Exception ex)
         {
             lighthouseError = ex.Message;
-            _logger.LogWarning(ex, "Lighthouse fetch failed during public check for CID={Cid}", cid);
+            _logger.LogWarning(ex, "Lighthouse fetch failed during verification check for CID={Cid}", cid);
         }
 
         // 3 ── check Filfox

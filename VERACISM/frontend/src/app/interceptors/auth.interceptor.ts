@@ -23,6 +23,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         '/api/verify/log/',
         '/api/verify/info/',
         '/api/verify/deals/',
+        '/api/verify/public-check/',
     ];
 
     // Extract and normalize the pathname from a URL (absolute or relative).

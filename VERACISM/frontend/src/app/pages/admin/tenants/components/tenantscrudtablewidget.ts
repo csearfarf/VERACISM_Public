@@ -9,6 +9,8 @@ import { InputIconModule } from 'primeng/inputicon';
 import { IconFieldModule } from 'primeng/iconfield';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
+import { SelectModule } from 'primeng/select';
+import { FormsModule } from '@angular/forms';
 import { ConfigService } from '../../../../services/config.service';
 
 interface TenantUser {
@@ -29,7 +31,7 @@ interface TenantUser {
 @Component({
     selector: 'app-tenants-crud-table-widget',
     standalone: true,
-    imports: [CommonModule, TableModule, ButtonModule, TagModule, InputTextModule, InputIconModule, IconFieldModule, ProgressSpinnerModule, TooltipModule],
+    imports: [CommonModule, TableModule, ButtonModule, TagModule, InputTextModule, InputIconModule, IconFieldModule, ProgressSpinnerModule, TooltipModule, SelectModule, FormsModule],
     template: `
         <div *ngIf="loading" class="flex justify-center items-center p-8">
             <p-progressSpinner />
@@ -50,12 +52,41 @@ interface TenantUser {
             [rowsPerPageOptions]="[10, 20, 30]"
         >
             <ng-template #caption>
-                <div class="flex items-center justify-between">
-                    <h5 class="m-0">Manage Tenant Users</h5>
-                    <p-iconfield>
-                        <p-inputicon styleClass="pi pi-search" />
-                        <input pInputText type="text" (input)="onGlobalFilter($event)" placeholder="Search..." />
-                    </p-iconfield>
+                <div class="flex flex-wrap items-center gap-3">
+                    <p-select
+                        [options]="organizationOptions"
+                        [(ngModel)]="selectedOrganization"
+                        (onChange)="onOrganizationFilter($event.value)"
+                        placeholder="All Organizations"
+                        [showClear]="true"
+                        styleClass="w-48" />
+                    <p-select
+                        [options]="roleOptions"
+                        [(ngModel)]="selectedRole"
+                        (onChange)="onRoleFilter($event.value)"
+                        placeholder="All Roles"
+                        [showClear]="true"
+                        styleClass="w-40" />
+                    <p-select
+                        [options]="statusOptions"
+                        [(ngModel)]="selectedStatus"
+                        (onChange)="onStatusFilter($event.value)"
+                        placeholder="All Statuses"
+                        [showClear]="true"
+                        styleClass="w-40" />
+                    <p-button
+                        label="Clear"
+                        icon="pi pi-filter-slash"
+                        severity="secondary"
+                        [text]="true"
+                        size="small"
+                        (onClick)="clearFilters()" />
+                    <div class="ml-auto">
+                        <p-iconfield>
+                            <p-inputicon styleClass="pi pi-search" />
+                            <input pInputText type="text" (input)="onGlobalFilter($event)" placeholder="Search..." />
+                        </p-iconfield>
+                    </div>
                 </div>
             </ng-template>
             <ng-template #header>
@@ -141,6 +172,17 @@ export class TenantsCrudTableWidget implements OnInit {
     filteredUsers: TenantUser[] = [];
     loading: boolean = true;
 
+    organizationOptions: { label: string; value: string | null }[] = [];
+    roleOptions: { label: string; value: string | null }[] = [];
+    statusOptions = [
+        { label: 'All Statuses', value: null },
+        { label: 'Active', value: true },
+        { label: 'Inactive', value: false },
+    ];
+    selectedOrganization: string | null = null;
+    selectedRole: string | null = null;
+    selectedStatus: boolean | null = null;
+
     ngOnInit() {
         this.loadUsers();
     }
@@ -153,7 +195,20 @@ export class TenantsCrudTableWidget implements OnInit {
                 this.allUsers = users;
                 this.filteredUsers = users.filter(user => user.role === '2');
                 this.loading = false;
-                console.log('✅ Loaded tenant users:', this.filteredUsers);
+
+                const uniqueOrgs = [...new Set(this.filteredUsers.map(u => u.tenantName).filter(Boolean))].sort();
+                this.organizationOptions = [
+                    { label: 'All Organizations', value: null },
+                    ...uniqueOrgs.map(o => ({ label: o, value: o }))
+                ];
+
+                const uniqueRoles = [...new Set(this.filteredUsers.map(u => u.roleCode).filter(Boolean))].sort();
+                this.roleOptions = [
+                    { label: 'All Roles', value: null },
+                    ...uniqueRoles.map(r => ({ label: r, value: r }))
+                ];
+
+                console.log('Loaded tenant users:', this.filteredUsers);
             },
             error: (error) => {
                 console.error('❌ Error loading users:', error);
@@ -164,6 +219,25 @@ export class TenantsCrudTableWidget implements OnInit {
 
     onGlobalFilter(event: Event) {
         this.dt.filterGlobal((event.target as HTMLInputElement).value, 'contains');
+    }
+
+    onOrganizationFilter(value: string | null) {
+        this.dt.filter(value, 'tenantName', 'equals');
+    }
+
+    onRoleFilter(value: string | null) {
+        this.dt.filter(value, 'roleCode', 'equals');
+    }
+
+    onStatusFilter(value: boolean | null) {
+        this.dt.filter(value, 'isActive', 'equals');
+    }
+
+    clearFilters() {
+        this.selectedOrganization = null;
+        this.selectedRole = null;
+        this.selectedStatus = null;
+        this.dt.reset();
     }
 
     onEditUser(userId: string) {

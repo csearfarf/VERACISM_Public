@@ -301,6 +301,15 @@ export class FileService {
     }
 
     /**
+     * Run a public (unauthenticated) verification check.
+     * Calls GET /api/Verify/public-check/{cid} — no auth token required.
+     * Returns the same response shape as checkVerification().
+     */
+    checkVerificationPublic(cid: string): Observable<any> {
+        return this.http.get<any>(`${this.apiUrl}/Verify/public-check/${cid}`);
+    }
+
+    /**
      * View encrypted file — returns full HttpResponse so caller can read custom headers
      */
     viewDocument(cid: string, filename?: string): Observable<HttpResponse<Blob>> {
