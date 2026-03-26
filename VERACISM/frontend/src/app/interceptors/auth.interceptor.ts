@@ -36,10 +36,10 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         }
     };
 
-    // Check if this is a public endpoint using startsWith on the pathname so that
-    // query parameters and unrelated routes cannot cause a false match.
+    // Check if this is a public endpoint. Use includes() instead of startsWith() so that
+    // a production URL path prefix (e.g. /Veracism/api/...) does not break the match.
     const pathname = getPathname(req.url);
-    const isPublicEndpoint = publicEndpoints.some(endpoint => pathname.startsWith(endpoint));
+    const isPublicEndpoint = publicEndpoints.some(endpoint => pathname.includes(endpoint));
 
     if (isPublicEndpoint) {
         console.log('🌐 Public endpoint, skipping auth:', req.url);
