@@ -618,9 +618,9 @@ public class UsersController : ControllerBase
       var updatedUser = await _userRepository.UpdateAsync(user);
 
       _logger.LogInformation("User {UserId} ({Email}) successfully activated!", LogSanitizer.Sanitize(id.ToString()), LogSanitizer.MaskEmail(user.Email));
-      _logger.LogInformation("   - Auth0UserId: {Auth0UserId}", updatedUser.Auth0UserId);
+      _logger.LogInformation("   - Auth0UserId: {Auth0UserId}", LogSanitizer.Sanitize(updatedUser.Auth0UserId));
       _logger.LogInformation("   - IsActive: {IsActive}", updatedUser.IsActive);
-      _logger.LogInformation("   - Role: {Role} ({RoleName})", updatedUser.Role, roleName);
+      _logger.LogInformation("   - Role: {Role} ({RoleName})", LogSanitizer.Sanitize(updatedUser.Role), roleName);
 
       await AuditAsync("user.activated", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
           new { email = updatedUser.Email, roleName });
