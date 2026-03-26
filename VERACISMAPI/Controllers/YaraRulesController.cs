@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -340,9 +341,12 @@ public class YaraRulesController : ControllerBase
 
         try
         {
-            var fullPath = Path.GetFullPath(path);
-            var baseDir  = Path.GetFullPath(_rulesDir + Path.DirectorySeparatorChar);
-            return fullPath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase);
+            var fullPath   = Path.GetFullPath(path);
+            var baseDir    = Path.GetFullPath(_rulesDir + Path.DirectorySeparatorChar);
+            var comparison = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            return fullPath.StartsWith(baseDir, comparison);
         }
         catch
         {

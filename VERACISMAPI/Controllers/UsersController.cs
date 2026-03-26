@@ -191,7 +191,7 @@ public class UsersController : ControllerBase
       var acceptMetaRole = request.Role switch { "1" => "admin", "4" => "api_integrator", _ => "tenant" };
       await _auth0Service.SetAppMetadataRoleAsync(user.Auth0UserId, acceptMetaRole);
 
-      _logger.LogInformation("User {UserId} accepted with role {Role}", id, request.Role);
+      _logger.LogInformation("User {UserId} accepted with role {Role}", LogSanitizer.Sanitize(id.ToString()), LogSanitizer.Sanitize(request.Role));
 
       await AuditAsync("user.approved", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
           new { email = updatedUser.Email, role = request.Role, tenantId = updatedUser.TenantId });
@@ -388,7 +388,7 @@ public class UsersController : ControllerBase
           request.DisplayName,
           request.ProfileImage
       );
-      _logger.LogInformation("User {UserId} updated", id);
+      _logger.LogInformation("User {UserId} updated", LogSanitizer.Sanitize(id.ToString()));
 
       var roleid = "";
 
@@ -425,7 +425,7 @@ public class UsersController : ControllerBase
         };
         await _auth0Service.SetAppMetadataRoleAsync(user.Auth0UserId, updateMetaRole);
       }
-      _logger.LogInformation("User {UserId} role updated to {RoleCode}", id, roleid);
+      _logger.LogInformation("User {UserId} role updated to {RoleCode}", LogSanitizer.Sanitize(id.ToString()), LogSanitizer.Sanitize(roleid));
 
       await AuditAsync("user.updated", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
           new { email = updatedUser.Email, roleCode = updatedUser.RoleCode, isActive = updatedUser.IsActive });
@@ -462,7 +462,7 @@ public class UsersController : ControllerBase
       // Delete from database
       await _userRepository.DeleteAsync(id);
 
-      _logger.LogInformation("User {UserId} deleted", id);
+      _logger.LogInformation("User {UserId} deleted", LogSanitizer.Sanitize(id.ToString()));
 
       await AuditAsync("user.deleted", "User", user.Id, user.TenantId ?? 0,
           new { email = user.Email });
@@ -496,7 +496,7 @@ public class UsersController : ControllerBase
       user.IsActive = false;
       var updatedUser = await _userRepository.UpdateAsync(user);
 
-      _logger.LogInformation("User {UserId} deactivated", id);
+      _logger.LogInformation("User {UserId} deactivated", LogSanitizer.Sanitize(id.ToString()));
 
       await AuditAsync("user.deactivated", "User", updatedUser.Id, updatedUser.TenantId ?? 0,
           new { email = updatedUser.Email });
@@ -617,7 +617,7 @@ public class UsersController : ControllerBase
 
       var updatedUser = await _userRepository.UpdateAsync(user);
 
-      _logger.LogInformation("User {UserId} ({Email}) successfully activated!", id, LogSanitizer.MaskEmail(user.Email));
+      _logger.LogInformation("User {UserId} ({Email}) successfully activated!", LogSanitizer.Sanitize(id.ToString()), LogSanitizer.MaskEmail(user.Email));
       _logger.LogInformation("   - Auth0UserId: {Auth0UserId}", updatedUser.Auth0UserId);
       _logger.LogInformation("   - IsActive: {IsActive}", updatedUser.IsActive);
       _logger.LogInformation("   - Role: {Role} ({RoleName})", updatedUser.Role, roleName);

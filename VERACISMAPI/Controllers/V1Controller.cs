@@ -238,31 +238,38 @@ public class V1Controller : ControllerBase
 
                 var safeFileName = Path.GetFileName(f.FileName);
                 var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{safeFileName}");
-                tempFiles.Add(tempPath);
+                var resolvedTempPath = Path.GetFullPath(tempPath);
+                var resolvedTempBase = Path.GetFullPath(Path.GetTempPath());
+                if (!resolvedTempPath.StartsWith(resolvedTempBase, StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogWarning("Blocked path traversal attempt in temp file path: {Path}", resolvedTempPath);
+                    return BadRequest(new { error = "Invalid file name." });
+                }
+                tempFiles.Add(resolvedTempPath);
 
-                using (var targetFs = System.IO.File.Create(tempPath))
+                using (var targetFs = System.IO.File.Create(resolvedTempPath))
                 using (var src = f.OpenReadStream())
                     await src.CopyToAsync(targetFs, ct);
 
                 byte[] sha256Hash;
                 using (var sha256 = SHA256.Create())
-                using (var fsForHash = System.IO.File.OpenRead(tempPath))
+                using (var fsForHash = System.IO.File.OpenRead(resolvedTempPath))
                     sha256Hash = sha256.ComputeHash(fsForHash);
 
                 // ClamAV scan
-                using var clamStream = System.IO.File.OpenRead(tempPath);
+                using var clamStream = System.IO.File.OpenRead(resolvedTempPath);
                 var clamResult = await ClamClient.ScanPathAsync(clamStream, f.FileName, _clamConfig, ct);
 
                 // YARA scan
                 YaraScanResult? yaraResult = null;
-                try { yaraResult = await _yaraService.ScanFileAsync(tempPath, ct); }
+                try { yaraResult = await _yaraService.ScanFileAsync(resolvedTempPath, ct); }
                 catch (Exception ex) { _logger.LogError(ex, "YARA scan error: {FileName}", LogSanitizer.Sanitize(safeFileName)); }
 
                 // PDF phishing analysis
                 PdfAnalysisResult? pdfAnalysis = null;
                 if (Path.GetExtension(f.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                 {
-                    try { pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(tempPath); }
+                    try { pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(resolvedTempPath); }
                     catch (Exception ex) { _logger.LogError(ex, "PDF analysis error: {FileName}", LogSanitizer.Sanitize(safeFileName)); }
                 }
 
@@ -335,7 +342,7 @@ public class V1Controller : ControllerBase
                 {
                     try
                     {
-                        using var uploadStream = System.IO.File.OpenRead(tempPath);
+                        using var uploadStream = System.IO.File.OpenRead(resolvedTempPath);
                         var uploadResponse = await _lighthouseStorage.UploadFileAsync(uploadStream, f.FileName, ct);
                         lighthouseCid = uploadResponse.Hash;
                         await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);

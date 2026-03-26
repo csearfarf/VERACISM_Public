@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Cryptography;
 using System.Text.Json;
+using VERACISMAPI.Helpers;
 using VERACISMAPI.Models;
 using VERACISMAPI.Services;
 
@@ -46,8 +47,6 @@ namespace VERACISMAPI.Controllers
       _auditRepo = auditRepo;
     }
 
-    private static string SanitizeForLog(string? input) =>
-        input == null ? "" : input.Replace("\r", "").Replace("\n", "").Replace("\t", " ");
 
     /// <summary>Simple health check. Verifies clamd responds to PING. Returns current user identity.</summary>
     [HttpGet("health")]
@@ -208,7 +207,7 @@ namespace VERACISMAPI.Controllers
         student = await _studentRepo.GetByStudentNumberAsync(tenantId, studentNumber);
         if (student == null)
         {
-          _log.LogWarning("Student not found: TenantId={TenantId}, StudentNumber={StudentNumber}", tenantId, SanitizeForLog(studentNumber));
+          _log.LogWarning("Student not found: TenantId={TenantId}, StudentNumber={StudentNumber}", tenantId, LogSanitizer.Sanitize(studentNumber));
           return BadRequest(new { error = "student_not_found", studentNumber });
         }
         _log.LogInformation("Student found: {StudentId} - {FullName}", student.StudentId, student.FullName);
@@ -247,11 +246,18 @@ namespace VERACISMAPI.Controllers
           // Save file temporarily for all scans (stream directly to disk to avoid double-buffering)
           var safeFileName = Path.GetFileName(f.FileName);
           var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{safeFileName}");
-          tempFiles.Add(tempPath);
+          var resolvedTempPath = Path.GetFullPath(tempPath);
+          var resolvedTempBase = Path.GetFullPath(Path.GetTempPath());
+          if (!resolvedTempPath.StartsWith(resolvedTempBase, StringComparison.OrdinalIgnoreCase))
+          {
+              _log.LogWarning("Blocked path traversal attempt in temp file path: {Path}", resolvedTempPath);
+              return BadRequest(new { error = "Invalid file name." });
+          }
+          tempFiles.Add(resolvedTempPath);
 
           // Stream upload to temp file
           var tSaveStart = DateTime.UtcNow;
-          using (var targetFs = System.IO.File.Create(tempPath))
+          using (var targetFs = System.IO.File.Create(resolvedTempPath))
           using (var src = f.OpenReadStream())
           {
             await src.CopyToAsync(targetFs, ct);
@@ -263,31 +269,31 @@ namespace VERACISMAPI.Controllers
           var tHashStart = DateTime.UtcNow;
           byte[] sha256Hash;
           using (var sha256 = SHA256.Create())
-          using (var fsForHash = System.IO.File.OpenRead(tempPath))
+          using (var fsForHash = System.IO.File.OpenRead(resolvedTempPath))
           {
             sha256Hash = sha256.ComputeHash(fsForHash);
           }
-          _log.LogInformation("Computed SHA256 for {FileName} in {ElapsedMs}ms", SanitizeForLog(safeFileName), (DateTime.UtcNow - tHashStart).TotalMilliseconds);
+          _log.LogInformation("Computed SHA256 for {FileName} in {ElapsedMs}ms", LogSanitizer.Sanitize(safeFileName), (DateTime.UtcNow - tHashStart).TotalMilliseconds);
 
           // Step 1: ClamAV scan (all files) - use file stream
           var tClamStart = DateTime.UtcNow;
-          using var clamStream = System.IO.File.OpenRead(tempPath);
+          using var clamStream = System.IO.File.OpenRead(resolvedTempPath);
           var clamResult = await ClamClient.ScanPathAsync(clamStream, f.FileName, _cfg, ct);
-          _log.LogInformation("ClamAV scan for {FileName} completed in {ElapsedMs}ms (infected={Infected})", SanitizeForLog(safeFileName), (DateTime.UtcNow - tClamStart).TotalMilliseconds, clamResult.Infected);
-          _log.LogInformation("ClamAV scan complete: {FileName}, Infected: {Infected}", SanitizeForLog(safeFileName), clamResult.Infected);
+          _log.LogInformation("ClamAV scan for {FileName} completed in {ElapsedMs}ms (infected={Infected})", LogSanitizer.Sanitize(safeFileName), (DateTime.UtcNow - tClamStart).TotalMilliseconds, clamResult.Infected);
+          _log.LogInformation("ClamAV scan complete: {FileName}, Infected: {Infected}", LogSanitizer.Sanitize(safeFileName), clamResult.Infected);
 
           // Step 2: YARA scan (all files)
           YaraScanResult? yaraResult = null;
           try
           {
-            _log.LogInformation("Running YARA scan: {FileName}", SanitizeForLog(safeFileName));
-            yaraResult = await _yaraService.ScanFileAsync(tempPath, ct);
+            _log.LogInformation("Running YARA scan: {FileName}", LogSanitizer.Sanitize(safeFileName));
+            yaraResult = await _yaraService.ScanFileAsync(resolvedTempPath, ct);
             _log.LogInformation("YARA scan complete: {FileName}, Matches: {MatchCount}",
-              SanitizeForLog(safeFileName), yaraResult.Matches.Count);
+              LogSanitizer.Sanitize(safeFileName), yaraResult.Matches.Count);
           }
           catch (Exception ex)
           {
-            _log.LogError(ex, "Error during YARA scan: {FileName}", SanitizeForLog(safeFileName));
+            _log.LogError(ex, "Error during YARA scan: {FileName}", LogSanitizer.Sanitize(safeFileName));
             // Continue even if YARA scan fails
           }
 
@@ -297,14 +303,14 @@ namespace VERACISMAPI.Controllers
           {
             try
             {
-              _log.LogInformation("Analyzing PDF for phishing: {FileName}", SanitizeForLog(safeFileName));
-              pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(tempPath);
+              _log.LogInformation("Analyzing PDF for phishing: {FileName}", LogSanitizer.Sanitize(safeFileName));
+              pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(resolvedTempPath);
               _log.LogInformation("PDF analysis complete: {FileName}, RiskScore: {RiskScore}",
-                SanitizeForLog(safeFileName), pdfAnalysis.RiskScore);
+                LogSanitizer.Sanitize(safeFileName), pdfAnalysis.RiskScore);
             }
             catch (Exception ex)
             {
-              _log.LogError(ex, "Error analyzing PDF: {FileName}", SanitizeForLog(safeFileName));
+              _log.LogError(ex, "Error analyzing PDF: {FileName}", LogSanitizer.Sanitize(safeFileName));
               // Continue even if PDF analysis fails
             }
           }
@@ -337,7 +343,7 @@ namespace VERACISMAPI.Controllers
           };
 
           var report = await _reportRepo.CreateAsync(createReportRequest);
-          _log.LogInformation("Report created: ReportId={ReportId}, FileName={FileName}", report.ReportId, SanitizeForLog(safeFileName));
+          _log.LogInformation("Report created: ReportId={ReportId}, FileName={FileName}", report.ReportId, LogSanitizer.Sanitize(safeFileName));
 
           // Step 5: Store scan results in ScanResult table
           // ClamAV result
@@ -403,7 +409,7 @@ namespace VERACISMAPI.Controllers
           {
             try
             {
-              _log.LogInformation("Uploading encrypted to Lighthouse: {FileName}", SanitizeForLog(safeFileName));
+              _log.LogInformation("Uploading encrypted to Lighthouse: {FileName}", LogSanitizer.Sanitize(safeFileName));
 
               // If the client requested background upload, enqueue and return (report finalized now)
               var backgroundFlag = false;
@@ -428,36 +434,36 @@ namespace VERACISMAPI.Controllers
                   };
                   var queue = HttpContext.RequestServices.GetRequiredService<Services.IBackgroundUploadQueue>();
                   queue.Enqueue(uploadJob);
-                  _log.LogInformation("Enqueued background upload job for ReportId={ReportId}, File={FileName}", report.ReportId, SanitizeForLog(safeFileName));
+                  _log.LogInformation("Enqueued background upload job for ReportId={ReportId}, File={FileName}", report.ReportId, LogSanitizer.Sanitize(safeFileName));
                   // Prevent the controller-finally cleanup from deleting the temp file
-                  try { tempFiles.Remove(tempPath); } catch { }
+                  try { tempFiles.Remove(resolvedTempPath); } catch { }
                 }
                 catch (Exception qEx)
                 {
-                  _log.LogError(qEx, "Failed to enqueue background upload job for {FileName}", SanitizeForLog(safeFileName));
+                  _log.LogError(qEx, "Failed to enqueue background upload job for {FileName}", LogSanitizer.Sanitize(safeFileName));
                 }
               }
               else
               {
                 var tUploadStart = DateTime.UtcNow;
-                using var uploadStream = System.IO.File.OpenRead(tempPath);
+                using var uploadStream = System.IO.File.OpenRead(resolvedTempPath);
                 var uploadResponse = await _lighthouseStorage.UploadFileAsync(uploadStream, f.FileName, ct);
                 lighthouseCid = uploadResponse.Hash;
 
                 await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
-                _log.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID} in {ElapsedMs}ms", SanitizeForLog(safeFileName), lighthouseCid, (DateTime.UtcNow - tUploadStart).TotalMilliseconds);
+                _log.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID} in {ElapsedMs}ms", LogSanitizer.Sanitize(safeFileName), lighthouseCid, (DateTime.UtcNow - tUploadStart).TotalMilliseconds);
               }
             }
             catch (Exception ex)
             {
-              _log.LogError(ex, "Error uploading to encrypted Lighthouse: {FileName}", SanitizeForLog(safeFileName));
+              _log.LogError(ex, "Error uploading to encrypted Lighthouse: {FileName}", LogSanitizer.Sanitize(safeFileName));
               // Continue even if upload fails
             }
           }
           else
           {
             _log.LogWarning("File not uploaded to Lighthouse: {FileName}, ThreatLevel: {ThreatLevel}, YaraMatch: {YaraMatch}",
-              SanitizeForLog(safeFileName), threatLevel, yaraResult?.IsMatch == true);
+              LogSanitizer.Sanitize(safeFileName), threatLevel, yaraResult?.IsMatch == true);
           }
 
           // Step 7: Finalize the report
