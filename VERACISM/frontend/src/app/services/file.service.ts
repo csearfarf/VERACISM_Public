@@ -737,11 +737,12 @@ export class FileService {
     // API Clients API
     // -------------------------------------------------------
 
-    getApiClients(): Observable<any[]> {
+    getApiClients(tenantId?: number | null): Observable<any[]> {
         return this.auth.getAccessTokenSilently().pipe(
             switchMap(token => {
                 const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
-                return this.http.get<any[]>(`${this.apiUrl}/apiclient`, { headers });
+                const url = tenantId ? `${this.apiUrl}/apiclient?tenantId=${tenantId}` : `${this.apiUrl}/apiclient`;
+                return this.http.get<any[]>(url, { headers });
             })
         );
     }
@@ -764,11 +765,12 @@ export class FileService {
         );
     }
 
-    createApiClient(payload: { name: string; scopes: string[] }): Observable<any> {
+    createApiClient(payload: { name: string; scopes: string[] }, tenantId?: number | null): Observable<any> {
         return this.auth.getAccessTokenSilently().pipe(
             switchMap(token => {
                 const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' });
-                return this.http.post<any>(`${this.apiUrl}/apiclient`, payload, { headers });
+                const url = tenantId ? `${this.apiUrl}/apiclient?tenantId=${tenantId}` : `${this.apiUrl}/apiclient`;
+                return this.http.post<any>(url, payload, { headers });
             })
         );
     }
