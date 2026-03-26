@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Text.Json;
+using VERACISMAPI.Helpers;
 using VERACISMAPI.Models;
 using VERACISMAPI.Services;
 
@@ -89,7 +90,7 @@ public class UsersController : ControllerBase
       if (tenant == null)
       {
         // Create new tenant
-        _logger.LogInformation("Creating new tenant: {OrganizationName}", request.OrganizationName);
+        _logger.LogInformation("Creating new tenant: {OrganizationName}", LogSanitizer.Sanitize(request.OrganizationName));
 
         var newTenant = new Tenant
         {
@@ -101,14 +102,14 @@ public class UsersController : ControllerBase
         tenantId = createdTenant.Id;
 
         _logger.LogInformation("Tenant created: {TenantName} with ID: {TenantId}",
-            request.OrganizationName, tenantId);
+            LogSanitizer.Sanitize(request.OrganizationName), tenantId);
       }
       else
       {
         // Use existing tenant
         tenantId = tenant.Id;
         _logger.LogInformation("Using existing tenant: {TenantName} with ID: {TenantId}",
-            request.OrganizationName, tenantId);
+            LogSanitizer.Sanitize(request.OrganizationName), tenantId);
       }
 
       // Step 2: Create user in database ONLY (NOT in Auth0)
@@ -128,7 +129,7 @@ public class UsersController : ControllerBase
 
       _logger.LogInformation(
           "User pre-registered: {Email}, TenantId: {TenantId}. Waiting for Google login and admin approval.",
-          request.EmailAddress, tenantId);
+          LogSanitizer.Sanitize(request.EmailAddress), tenantId);
 
       await AuditAsync("user.registered", "User", createdUser.Id, tenantId,
           new { email = createdUser.Email, organizationName = request.OrganizationName, tenantId });
@@ -140,11 +141,11 @@ public class UsersController : ControllerBase
             request.EmailAddress,
             request.FullName,
             request.OrganizationName);
-        _logger.LogInformation("Registration email sent to {Email}", request.EmailAddress);
+        _logger.LogInformation("Registration email sent to {Email}", LogSanitizer.MaskEmail(request.EmailAddress));
       }
       catch (Exception emailEx)
       {
-        _logger.LogWarning(emailEx, "Failed to send registration email to {Email}, but user was created successfully", request.EmailAddress);
+        _logger.LogWarning(emailEx, "Failed to send registration email to {Email}, but user was created successfully", LogSanitizer.MaskEmail(request.EmailAddress));
         // Don't fail the registration if email fails
       }
 
@@ -324,7 +325,7 @@ public class UsersController : ControllerBase
       // Update last login
       await _userRepository.UpdateLastLoginAsync(auth0UserId);
 
-      _logger.LogInformation("Current user retrieved: {Email}, Role: {Role}", user.Email, user.Role);
+      _logger.LogInformation("Current user retrieved: {Email}, Role: {Role}", LogSanitizer.MaskEmail(user.Email), user.Role);
 
       return Ok(MapToUserResponse(user));
     }
@@ -539,12 +540,12 @@ public class UsersController : ControllerBase
       // app_metadata.role is what the Auth0 Action uses to set token claims.
       // RBAC role assignments alone are intentionally ignored by the Action.
       string metaRole = user.Role switch { "1" => "admin", "4" => "api_integrator", _ => "tenant" };
-      _logger.LogInformation("User {Email} has role: {Role} → Auth0 Role: {RoleName} ({RoleId})", user.Email, user.Role, roleName, roleId);
+      _logger.LogInformation("User {Email} has role: {Role} → Auth0 Role: {RoleName} ({RoleId})", LogSanitizer.MaskEmail(user.Email), user.Role, roleName, roleId);
 
       // Check if Auth0UserId is still a placeholder (pending|email)
       if (user.Auth0UserId.StartsWith("pending|"))
       {
-        _logger.LogInformation("User {Email} has placeholder Auth0UserId: {Auth0UserId}. Searching for Google account in Auth0...", user.Email, user.Auth0UserId);
+        _logger.LogInformation("User {Email} has placeholder Auth0UserId: {Auth0UserId}. Searching for Google account in Auth0...", LogSanitizer.MaskEmail(user.Email), LogSanitizer.Sanitize(user.Auth0UserId));
 
         try
         {
@@ -553,8 +554,8 @@ public class UsersController : ControllerBase
 
           if (auth0Users != null && auth0Users.Any())
           {
-            _logger.LogInformation("Found {Count} Auth0 accounts for {Email}: {Accounts}",
-                auth0Users.Count, user.Email, string.Join(", ", auth0Users));
+            _logger.LogInformation("Found {Count} Auth0 accounts for {Email}",
+                auth0Users.Count, LogSanitizer.MaskEmail(user.Email));
 
             // Find the Google OAuth user
             var googleUser = auth0Users.FirstOrDefault(u => u.StartsWith("google-oauth2|"));
@@ -562,61 +563,61 @@ public class UsersController : ControllerBase
             if (!string.IsNullOrEmpty(googleUser))
             {
               // Link the Google OAuth account
-              _logger.LogInformation("Linking user {Email} to Google OAuth account: {Auth0UserId}", user.Email, googleUser);
+              _logger.LogInformation("Linking user {Email} to Google OAuth account: {Auth0UserId}", LogSanitizer.MaskEmail(user.Email), LogSanitizer.Sanitize(googleUser));
               user.Auth0UserId = googleUser;
 
               // Assign Auth0 RBAC role and app_metadata.role (used by the Auth0 Action for token claims)
-              _logger.LogInformation("Assigning Auth0 Role '{RoleName}' (ID: {RoleId}) to user {Auth0UserId}", roleName, roleId, googleUser);
+              _logger.LogInformation("Assigning Auth0 Role '{RoleName}' (ID: {RoleId}) to user {Auth0UserId}", roleName, roleId, LogSanitizer.Sanitize(googleUser));
               await _auth0Service.AssignRoleByIdAsync(googleUser, roleId, roleName);
               await _auth0Service.SetAppMetadataRoleAsync(googleUser, metaRole);
-              _logger.LogInformation("✅ Successfully assigned Auth0 Role '{RoleName}' and app_metadata.role='{MetaRole}' to user {Auth0UserId}", roleName, metaRole, googleUser);
+              _logger.LogInformation("Successfully assigned Auth0 Role '{RoleName}' and app_metadata.role='{MetaRole}' to user {Auth0UserId}", roleName, metaRole, LogSanitizer.Sanitize(googleUser));
             }
             else
             {
-              _logger.LogWarning("No Google OAuth account found for {Email} in Auth0. Found accounts: {Accounts}. User must login with Google first.",
-                  user.Email, string.Join(", ", auth0Users));
+              _logger.LogWarning("No Google OAuth account found for {Email} in Auth0. User must login with Google first.",
+                  LogSanitizer.MaskEmail(user.Email));
             }
           }
           else
           {
-            _logger.LogWarning("No Auth0 accounts found for {Email}. User must login with Google first to create their account.", user.Email);
+            _logger.LogWarning("No Auth0 accounts found for {Email}. User must login with Google first to create their account.", LogSanitizer.MaskEmail(user.Email));
           }
         }
         catch (Exception auth0Ex)
         {
-          _logger.LogWarning(auth0Ex, "Could not search/link Auth0 account for {Email}. User can still login - linking will happen on first login.", user.Email);
+          _logger.LogWarning(auth0Ex, "Could not search/link Auth0 account for {Email}. User can still login - linking will happen on first login.", LogSanitizer.MaskEmail(user.Email));
         }
       }
       else if (user.Auth0UserId.StartsWith("google-oauth2|"))
       {
         // User already has a valid Google OAuth Auth0UserId, update the role
         _logger.LogInformation("User {Email} already has Google OAuth Auth0UserId: {Auth0UserId}. Assigning Auth0 Role '{RoleName}' (ID: {RoleId})...",
-            user.Email, user.Auth0UserId, roleName, roleId);
+            LogSanitizer.MaskEmail(user.Email), LogSanitizer.Sanitize(user.Auth0UserId), roleName, roleId);
 
         try
         {
           await _auth0Service.AssignRoleByIdAsync(user.Auth0UserId, roleId, roleName);
           await _auth0Service.SetAppMetadataRoleAsync(user.Auth0UserId, metaRole);
-          _logger.LogInformation("✅ Successfully assigned Auth0 Role '{RoleName}' and app_metadata.role='{MetaRole}' to user {Auth0UserId}", roleName, metaRole, user.Auth0UserId);
+          _logger.LogInformation("Successfully assigned Auth0 Role '{RoleName}' and app_metadata.role='{MetaRole}' to user {Auth0UserId}", roleName, metaRole, LogSanitizer.Sanitize(user.Auth0UserId));
         }
         catch (Exception auth0Ex)
         {
-          _logger.LogWarning(auth0Ex, "Could not assign Auth0 role for {Email}. Will retry on next login.", user.Email);
+          _logger.LogWarning(auth0Ex, "Could not assign Auth0 role for {Email}. Will retry on next login.", LogSanitizer.MaskEmail(user.Email));
         }
       }
       else
       {
         _logger.LogWarning("User {Email} has non-Google Auth0UserId: {Auth0UserId}. This shouldn't happen as VERACISM only supports Google OAuth.",
-            user.Email, user.Auth0UserId);
+            LogSanitizer.MaskEmail(user.Email), LogSanitizer.Sanitize(user.Auth0UserId));
       }
 
       // Save user to database
       _logger.LogInformation("Saving user {Email} to database with Auth0UserId: {Auth0UserId}, IsActive: {IsActive}",
-          user.Email, user.Auth0UserId, user.IsActive);
+          LogSanitizer.MaskEmail(user.Email), LogSanitizer.Sanitize(user.Auth0UserId), user.IsActive);
 
       var updatedUser = await _userRepository.UpdateAsync(user);
 
-      _logger.LogInformation("✅ User {UserId} ({Email}) successfully activated!", id, user.Email);
+      _logger.LogInformation("User {UserId} ({Email}) successfully activated!", id, LogSanitizer.MaskEmail(user.Email));
       _logger.LogInformation("   - Auth0UserId: {Auth0UserId}", updatedUser.Auth0UserId);
       _logger.LogInformation("   - IsActive: {IsActive}", updatedUser.IsActive);
       _logger.LogInformation("   - Role: {Role} ({RoleName})", updatedUser.Role, roleName);
@@ -628,11 +629,11 @@ public class UsersController : ControllerBase
       try
       {
         await _emailService.SendActivationEmailAsync(updatedUser.Email, updatedUser.DisplayName ?? "User");
-        _logger.LogInformation("Activation email sent to {Email}", updatedUser.Email);
+        _logger.LogInformation("Activation email sent to {Email}", LogSanitizer.MaskEmail(updatedUser.Email));
       }
       catch (Exception emailEx)
       {
-        _logger.LogWarning(emailEx, "Failed to send activation email to {Email}", updatedUser.Email);
+        _logger.LogWarning(emailEx, "Failed to send activation email to {Email}", LogSanitizer.MaskEmail(updatedUser.Email));
         // Don't fail the activation if email fails
       }
 
@@ -669,13 +670,13 @@ public class UsersController : ControllerBase
         return BadRequest(new { error = "Email is required" });
       }
 
-      _logger.LogInformation("Checking if user exists: {Email}", email);
+      _logger.LogInformation("Checking if user exists: {Email}", LogSanitizer.MaskEmail(email));
 
       var user = await _userRepository.GetByEmailAsync(email);
 
       if (user == null)
       {
-        _logger.LogInformation("User {Email} not found in database", email);
+        _logger.LogInformation("User {Email} not found in database", LogSanitizer.MaskEmail(email));
         return Ok(new
         {
           exists = false,
@@ -686,7 +687,7 @@ public class UsersController : ControllerBase
       }
 
       _logger.LogInformation("User {Email} found. IsActive: {IsActive}, Role: {Role}",
-          email, user.IsActive, user.Role);
+          LogSanitizer.MaskEmail(email), user.IsActive, user.Role);
 
       return Ok(new
       {
@@ -699,7 +700,7 @@ public class UsersController : ControllerBase
     }
     catch (Exception ex)
     {
-      _logger.LogError(ex, "Error checking user existence for {Email}", email);
+      _logger.LogError(ex, "Error checking user existence for {Email}", LogSanitizer.MaskEmail(email));
       return StatusCode(500, new { error = "Failed to check user", details = ex.Message });
     }
   }
@@ -719,13 +720,13 @@ public class UsersController : ControllerBase
         return BadRequest(new { error = "Email and Auth0UserId are required" });
       }
 
-      _logger.LogInformation("Linking Auth0 user {Auth0UserId} to {Email}", request.Auth0UserId, request.Email);
+      _logger.LogInformation("Linking Auth0 user {Auth0UserId} to {Email}", LogSanitizer.Sanitize(request.Auth0UserId), LogSanitizer.MaskEmail(request.Email));
 
       var user = await _userRepository.GetByEmailAsync(request.Email);
 
       if (user == null)
       {
-        _logger.LogWarning("Cannot link Auth0 user - user {Email} not found", request.Email);
+        _logger.LogWarning("Cannot link Auth0 user - user {Email} not found", LogSanitizer.MaskEmail(request.Email));
         return NotFound(new { error = "User not found" });
       }
 
@@ -734,11 +735,11 @@ public class UsersController : ControllerBase
       {
         user.Auth0UserId = request.Auth0UserId;
         await _userRepository.UpdateAsync(user);
-        _logger.LogInformation("✅ Auth0 user {Auth0UserId} linked to {Email}", request.Auth0UserId, request.Email);
+        _logger.LogInformation("Auth0 user {Auth0UserId} linked to {Email}", LogSanitizer.Sanitize(request.Auth0UserId), LogSanitizer.MaskEmail(request.Email));
       }
       else
       {
-        _logger.LogInformation("Auth0 user already linked for {Email}", request.Email);
+        _logger.LogInformation("Auth0 user already linked for {Email}", LogSanitizer.MaskEmail(request.Email));
       }
 
       return Ok(new { message = "Auth0 user linked successfully", email = user.Email });
@@ -760,7 +761,7 @@ public class UsersController : ControllerBase
   {
     try
     {
-      _logger.LogInformation("Looking up Auth0 user for email: {Email}", email);
+      _logger.LogInformation("Looking up Auth0 user for email: {Email}", LogSanitizer.MaskEmail(email));
 
       var auth0Users = await _auth0Service.SearchUsersByEmailAsync(email);
 
@@ -791,7 +792,7 @@ public class UsersController : ControllerBase
     }
     catch (Exception ex)
     {
-      _logger.LogError(ex, "Error looking up Auth0 user for {Email}", email);
+      _logger.LogError(ex, "Error looking up Auth0 user for {Email}", LogSanitizer.MaskEmail(email));
       return StatusCode(500, new { error = "Failed to lookup Auth0 user", details = ex.Message });
     }
   }

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Cryptography;
 using System.Text.Json;
+using VERACISMAPI.Helpers;
 using VERACISMAPI.Models;
 using VERACISMAPI.Services;
 
@@ -91,7 +92,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 GetReportByCid error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 GetReportByCid error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Internal server error" });
         }
     }
@@ -123,7 +124,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 Verify error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 Verify error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Internal server error" });
         }
     }
@@ -156,7 +157,7 @@ public class V1Controller : ControllerBase
             {
                 var errorContent = await response.Content.ReadAsStringAsync();
                 _logger.LogError("Lighthouse download failed for CID {Cid}: {StatusCode} - {Error}",
-                    cid, response.StatusCode, errorContent);
+                    LogSanitizer.Sanitize(cid), response.StatusCode, errorContent);
                 return StatusCode(502, new { error = "Failed to retrieve file from storage" });
             }
 
@@ -168,7 +169,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 DownloadByCid error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 DownloadByCid error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Failed to retrieve file" });
         }
     }
@@ -255,14 +256,14 @@ public class V1Controller : ControllerBase
                 // YARA scan
                 YaraScanResult? yaraResult = null;
                 try { yaraResult = await _yaraService.ScanFileAsync(tempPath, ct); }
-                catch (Exception ex) { _logger.LogError(ex, "YARA scan error: {FileName}", f.FileName); }
+                catch (Exception ex) { _logger.LogError(ex, "YARA scan error: {FileName}", LogSanitizer.Sanitize(safeFileName)); }
 
                 // PDF phishing analysis
                 PdfAnalysisResult? pdfAnalysis = null;
                 if (Path.GetExtension(f.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                 {
                     try { pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(tempPath); }
-                    catch (Exception ex) { _logger.LogError(ex, "PDF analysis error: {FileName}", f.FileName); }
+                    catch (Exception ex) { _logger.LogError(ex, "PDF analysis error: {FileName}", LogSanitizer.Sanitize(safeFileName)); }
                 }
 
                 var threatLevel = DetermineThreatLevelV1(clamResult.Infected, yaraResult, pdfAnalysis);
@@ -341,7 +342,7 @@ public class V1Controller : ControllerBase
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Lighthouse upload error: {FileName}", f.FileName);
+                        _logger.LogError(ex, "Lighthouse upload error: {FileName}", LogSanitizer.Sanitize(safeFileName));
                     }
                 }
 
@@ -430,7 +431,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 StorageStatus error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 StorageStatus error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Internal server error" });
         }
     }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VERACISMAPI.Helpers;
 
 namespace VERACISMAPI.Controllers;
 
@@ -37,7 +38,7 @@ public class AdminActionsController : ControllerBase
         await file.CopyToAsync(stream);
 
         _logger.LogInformation("YARA ruleset uploaded: {Filename} ({Size} bytes) to {Path}",
-            file.FileName, file.Length, yaraRulesPath);
+            LogSanitizer.Sanitize(file.FileName), file.Length, yaraRulesPath);
 
         return Ok(new { message = "YARA ruleset uploaded successfully", filename = file.FileName, size = file.Length });
     }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VERACISMAPI.Helpers;
 
 namespace VERACISMAPI.Controllers;
 
@@ -81,7 +82,7 @@ public class YaraRulesController : ControllerBase
         await using var stream = new FileStream(destPath, FileMode.Create, FileAccess.Write);
         await ruleset.CopyToAsync(stream);
 
-        _logger.LogInformation("YARA ruleset uploaded: {Filename} ({Size} bytes)", safeFilename, ruleset.Length);
+        _logger.LogInformation("YARA ruleset uploaded: {Filename} ({Size} bytes)", LogSanitizer.Sanitize(safeFilename), ruleset.Length);
         return Ok(new { message = "Ruleset uploaded successfully", filename = safeFilename, sizeBytes = ruleset.Length });
     }
 
@@ -107,14 +108,14 @@ public class YaraRulesController : ControllerBase
         if (System.IO.File.Exists(enabledPath))
         {
             System.IO.File.Move(enabledPath, disabledPath);
-            _logger.LogInformation("YARA ruleset disabled: {Filename}", baseName);
+            _logger.LogInformation("YARA ruleset disabled: {Filename}", LogSanitizer.Sanitize(baseName));
             return Ok(new { message = "Ruleset disabled", status = "Disabled", filename = baseName + ".disabled" });
         }
 
         if (System.IO.File.Exists(disabledPath))
         {
             System.IO.File.Move(disabledPath, enabledPath);
-            _logger.LogInformation("YARA ruleset enabled: {Filename}", baseName);
+            _logger.LogInformation("YARA ruleset enabled: {Filename}", LogSanitizer.Sanitize(baseName));
             return Ok(new { message = "Ruleset enabled", status = "Enabled", filename = baseName });
         }
 
@@ -141,14 +142,14 @@ public class YaraRulesController : ControllerBase
         if (System.IO.File.Exists(fullPath))
         {
             System.IO.File.Delete(fullPath);
-            _logger.LogInformation("YARA ruleset deleted: {Filename}", filename);
+            _logger.LogInformation("YARA ruleset deleted: {Filename}", LogSanitizer.Sanitize(filename));
             return Ok(new { message = "Ruleset deleted" });
         }
 
         if (System.IO.File.Exists(disabledPath))
         {
             System.IO.File.Delete(disabledPath);
-            _logger.LogInformation("YARA ruleset deleted (was disabled): {Filename}", filename);
+            _logger.LogInformation("YARA ruleset deleted (was disabled): {Filename}", LogSanitizer.Sanitize(filename));
             return Ok(new { message = "Ruleset deleted" });
         }
 
@@ -328,7 +329,9 @@ public class YaraRulesController : ControllerBase
         !string.IsNullOrWhiteSpace(name) &&
         !name.Contains("..") &&
         !name.Contains('/') &&
-        !name.Contains('\\');
+        !name.Contains('\\') &&
+        !name.Contains('\r') &&
+        !name.Contains('\n');
 
     private bool IsWithinRulesDir(string path)
     {

@@ -191,7 +191,7 @@ namespace VERACISMAPI.Controllers
       // Get tenantId from the user record
       if (user.TenantId == null)
       {
-        _log.LogError("User does not have a tenant assigned: UserId={UserId}, Email={Email}", user.Id, user.Email);
+        _log.LogError("User does not have a tenant assigned: UserId={UserId}, TenantId=null", user.Id);
         return BadRequest(new { error = "User is not assigned to a tenant", message = "Please contact administrator to assign you to a tenant" });
       }
 
@@ -208,7 +208,7 @@ namespace VERACISMAPI.Controllers
         student = await _studentRepo.GetByStudentNumberAsync(tenantId, studentNumber);
         if (student == null)
         {
-          _log.LogWarning("Student not found: TenantId={TenantId}, StudentNumber={StudentNumber}", tenantId, studentNumber);
+          _log.LogWarning("Student not found: TenantId={TenantId}, StudentNumber={StudentNumber}", tenantId, SanitizeForLog(studentNumber));
           return BadRequest(new { error = "student_not_found", studentNumber });
         }
         _log.LogInformation("Student found: {StudentId} - {FullName}", student.StudentId, student.FullName);
