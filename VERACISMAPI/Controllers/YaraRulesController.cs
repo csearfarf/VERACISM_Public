@@ -332,9 +332,19 @@ public class YaraRulesController : ControllerBase
 
     private bool IsWithinRulesDir(string path)
     {
-        var fullPath = Path.GetFullPath(path);
-        var baseDir = Path.GetFullPath(_rulesDir + Path.DirectorySeparatorChar);
-        return fullPath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(_rulesDir))
+            return false;
+
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            var baseDir  = Path.GetFullPath(_rulesDir + Path.DirectorySeparatorChar);
+            return fullPath.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task<(List<object> matches, string rawOutput)> RunYaraAsync(
