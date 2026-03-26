@@ -2,13 +2,13 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
+import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { TagModule } from 'primeng/tag';
-import { ToolbarModule } from 'primeng/toolbar';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { MessageModule } from 'primeng/message';
@@ -35,12 +35,12 @@ const AVAILABLE_SCOPES = [
         InputTextModule,
         MultiSelectModule,
         TagModule,
-        ToolbarModule,
         ToastModule,
         ConfirmDialogModule,
         MessageModule,
         ProgressSpinnerModule,
-        TooltipModule
+        TooltipModule,
+        SelectModule
     ],
     providers: [MessageService, ConfirmationService],
     template: `
@@ -53,11 +53,62 @@ const AVAILABLE_SCOPES = [
                 <p class="text-lg text-600 mb-0">Manage programmatic API access for your tenant</p>
             </div>
 
-            <p-toolbar styleClass="mb-6">
-                <ng-template #start>
-                    <p-button label="New API Key" icon="pi pi-plus" severity="secondary" (onClick)="openNew()" />
-                </ng-template>
-            </p-toolbar>
+            <!-- Filter Bar -->
+            <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round mb-4">
+                <div class="flex flex-wrap items-end gap-4">
+                    <div class="flex flex-col gap-2">
+                        <label class="font-semibold text-sm">Tenant</label>
+                        <p-select
+                            [options]="tenants"
+                            [(ngModel)]="filterTenantId"
+                            optionLabel="name"
+                            optionValue="tenantId"
+                            placeholder="All tenants"
+                            [showClear]="true"
+                            [style]="{ minWidth: '14rem' }"
+                            (onChange)="loadClients()">
+                        </p-select>
+                    </div>
+                    <div class="flex flex-col gap-2">
+                        <label class="font-semibold text-sm">Name</label>
+                        <input
+                            type="text"
+                            pInputText
+                            [(ngModel)]="filterName"
+                            placeholder="Search by name..."
+                            style="min-width: 14rem" />
+                    </div>
+                    <div class="flex flex-col gap-2">
+                        <label class="font-semibold text-sm">Scopes</label>
+                        <p-multiselect
+                            [options]="availableScopes"
+                            [(ngModel)]="filterScopes"
+                            optionLabel="label"
+                            optionValue="value"
+                            placeholder="All scopes"
+                            [style]="{ minWidth: '14rem' }">
+                        </p-multiselect>
+                    </div>
+                    <div class="flex flex-col gap-2">
+                        <label class="font-semibold text-sm">Status</label>
+                        <p-select
+                            [options]="statuses"
+                            [(ngModel)]="filterStatus"
+                            optionLabel="label"
+                            optionValue="value"
+                            placeholder="All"
+                            [showClear]="true"
+                            [style]="{ minWidth: '10rem' }">
+                        </p-select>
+                    </div>
+                    <div class="flex items-end">
+                        <p-button label="Apply" icon="pi pi-search" (onClick)="applyFilters()" [disabled]="loading" />
+                    </div>
+                    <div class="flex items-end ml-auto">
+                        <p-button label="New API Key" icon="pi pi-plus" severity="secondary" (onClick)="openNew()" />
+                    </div>
+                </div>
+            </div>
 
             <div *ngIf="loading" class="flex justify-center py-8">
                 <p-progressSpinner strokeWidth="4" />
@@ -65,26 +116,30 @@ const AVAILABLE_SCOPES = [
 
             <p-table
                 *ngIf="!loading"
-                [value]="clients"
+                [value]="filteredClients"
                 [rows]="10"
-                [paginator]="clients.length > 10"
+                [paginator]="filteredClients.length > 10"
                 [tableStyle]="{ 'min-width': '60rem' }"
                 [rowHover]="true"
                 dataKey="clientId"
             >
                 <ng-template #header>
                     <tr>
-                        <th style="min-width:16rem">Name</th>
+                        <th pSortableColumn="name" style="min-width:16rem">Name <p-sortIcon field="name" /></th>
+                        <th style="min-width:12rem">Tenant</th>
                         <th style="min-width:14rem">Key Prefix</th>
                         <th style="min-width:18rem">Scopes</th>
-                        <th style="min-width:10rem">Created</th>
-                        <th style="min-width:8rem">Status</th>
+                        <th pSortableColumn="createdAt" style="min-width:10rem">Created <p-sortIcon field="createdAt" /></th>
+                        <th pSortableColumn="isActive" style="min-width:8rem">Status <p-sortIcon field="isActive" /></th>
                         <th style="min-width:8rem"></th>
                     </tr>
                 </ng-template>
                 <ng-template #body let-client>
                     <tr>
-                        <td>{{ client.name }}</td>
+                        <td>
+                            <span class="block overflow-hidden text-ellipsis whitespace-nowrap max-w-xs" [pTooltip]="client.name" tooltipPosition="top">{{ client.name }}</span>
+                        </td>
+                        <td>{{ getTenantName(client.tenantId) }}</td>
                         <td>
                             <code class="text-xs bg-surface-100 dark:bg-surface-700 px-2 py-1 rounded border border-surface-200 dark:border-surface-600">
                                 {{ client.apiKeyPrefix || '—' }}...
@@ -108,8 +163,12 @@ const AVAILABLE_SCOPES = [
                 </ng-template>
                 <ng-template #emptymessage>
                     <tr>
-                        <td colspan="6" class="text-center py-8 text-600">
-                            No API keys yet. Click "New API Key" to create one.
+                        <td colspan="7" class="text-center py-8 text-600">
+                            @if (clients.length === 0) {
+                                No API keys yet. Click "New API Key" to create one.
+                            } @else {
+                                No API keys match your current filters.
+                            }
                         </td>
                     </tr>
                 </ng-template>
@@ -120,6 +179,20 @@ const AVAILABLE_SCOPES = [
         <p-dialog [(visible)]="showCreateDialog" header="New API Key" [modal]="true" [style]="{ width: '480px' }" [closable]="!saving">
             <ng-template #content>
                 <div class="flex flex-col gap-5">
+                    <div>
+                        <label class="block font-bold mb-2">Tenant <span class="text-red-500">*</span></label>
+                        <p-select
+                            [options]="tenants"
+                            [(ngModel)]="newTenantId"
+                            optionLabel="name"
+                            optionValue="tenantId"
+                            placeholder="Select tenant"
+                            [style]="{ width: '100%' }"
+                            [class.ng-invalid]="submitted && !newTenantId"
+                            [class.ng-dirty]="submitted && !newTenantId">
+                        </p-select>
+                        <small class="text-red-500" *ngIf="submitted && !newTenantId">Tenant is required.</small>
+                    </div>
                     <div>
                         <label class="block font-bold mb-2">Name</label>
                         <input pInputText [(ngModel)]="newName" placeholder="e.g. Student Portal Integration" class="w-full" />
@@ -184,12 +257,28 @@ export class ApiKeysSettings implements OnInit {
     private confirmationService = inject(ConfirmationService);
 
     clients: any[] = [];
+    filteredClients: any[] = [];
+    statuses = [
+        { label: 'Active', value: true },
+        { label: 'Revoked', value: false },
+    ];
     loading = false;
     showCreateDialog = false;
     showKeyDialog = false;
     submitted = false;
     saving = false;
 
+    // Tenant data
+    tenants: any[] = [];
+
+    // Filter state
+    filterTenantId: number | null = null;
+    filterName: string = '';
+    filterScopes: string[] = [];
+    filterStatus: boolean | null = null;
+
+    // Create dialog state
+    newTenantId: number | null = null;
     newName = '';
     newScopes: string[] = [];
     availableScopes = AVAILABLE_SCOPES;
@@ -198,24 +287,52 @@ export class ApiKeysSettings implements OnInit {
     keyCopied = false;
 
     ngOnInit() {
+        this.fileService.getTenants().subscribe({
+            next: (data: any[]) => { this.tenants = data; },
+            error: () => { this.tenants = []; }
+        });
         this.loadClients();
     }
 
     loadClients() {
         this.loading = true;
-        this.fileService.getApiClients().subscribe({
+        this.fileService.getApiClients(this.filterTenantId).subscribe({
             next: (data: any[]) => {
                 this.clients = data;
+                this.applyFilters();
                 this.loading = false;
             },
             error: () => {
                 this.clients = [];
+                this.filteredClients = [];
                 this.loading = false;
             }
         });
     }
 
+    applyFilters() {
+        let result = [...this.clients];
+
+        if (this.filterName?.trim()) {
+            const term = this.filterName.trim().toLowerCase();
+            result = result.filter(c => c.name?.toLowerCase().includes(term));
+        }
+
+        if (this.filterScopes?.length) {
+            result = result.filter(c =>
+                c.scopes?.some((s: string) => this.filterScopes.includes(s))
+            );
+        }
+
+        if (this.filterStatus !== null && this.filterStatus !== undefined) {
+            result = result.filter(c => c.isActive === this.filterStatus);
+        }
+
+        this.filteredClients = result;
+    }
+
     openNew() {
+        this.newTenantId = null;
         this.newName = '';
         this.newScopes = [];
         this.submitted = false;
@@ -229,10 +346,10 @@ export class ApiKeysSettings implements OnInit {
 
     createClient() {
         this.submitted = true;
-        if (!this.newName.trim() || !this.newScopes.length) return;
+        if (!this.newTenantId || !this.newName.trim() || !this.newScopes.length) return;
 
         this.saving = true;
-        this.fileService.createApiClient({ name: this.newName.trim(), scopes: this.newScopes }).subscribe({
+        this.fileService.createApiClient({ name: this.newName.trim(), scopes: this.newScopes }, this.newTenantId).subscribe({
             next: (result: any) => {
                 this.saving = false;
                 this.showCreateDialog = false;
@@ -267,6 +384,10 @@ export class ApiKeysSettings implements OnInit {
     closeKeyDialog() {
         this.showKeyDialog = false;
         this.generatedKey = '';
+    }
+
+    getTenantName(tenantId: number): string {
+        return this.tenants.find(t => t.tenantId === tenantId)?.name ?? '\u2014';
     }
 
     revokeClient(client: any) {

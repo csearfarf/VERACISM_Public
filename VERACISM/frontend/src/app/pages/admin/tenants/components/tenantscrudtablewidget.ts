@@ -1,14 +1,14 @@
-import { Component, Input, Output, EventEmitter, ViewChild, OnInit, inject } from '@angular/core';
+import { Component, Output, EventEmitter, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Table, TableModule } from 'primeng/table';
+import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { TagModule } from 'primeng/tag';
 import { InputTextModule } from 'primeng/inputtext';
-import { InputIconModule } from 'primeng/inputicon';
-import { IconFieldModule } from 'primeng/iconfield';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
+import { SelectModule } from 'primeng/select';
+import { FormsModule } from '@angular/forms';
 import { ConfigService } from '../../../../services/config.service';
 
 interface TenantUser {
@@ -29,19 +29,73 @@ interface TenantUser {
 @Component({
     selector: 'app-tenants-crud-table-widget',
     standalone: true,
-    imports: [CommonModule, TableModule, ButtonModule, TagModule, InputTextModule, InputIconModule, IconFieldModule, ProgressSpinnerModule, TooltipModule],
+    imports: [CommonModule, TableModule, ButtonModule, TagModule, InputTextModule, ProgressSpinnerModule, TooltipModule, SelectModule, FormsModule],
     template: `
         <div *ngIf="loading" class="flex justify-center items-center p-8">
             <p-progressSpinner />
         </div>
 
+        <div *ngIf="!loading" class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round mb-4">
+            <div class="flex flex-wrap items-end gap-4">
+                <div class="flex flex-col gap-2">
+                    <label class="font-semibold text-sm">Organization</label>
+                    <p-select
+                        [options]="organizationOptions"
+                        [(ngModel)]="selectedOrganization"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="All organizations"
+                        [showClear]="true"
+                        [style]="{ minWidth: '14rem' }">
+                    </p-select>
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label class="font-semibold text-sm">Name</label>
+                    <input
+                        type="text"
+                        pInputText
+                        [(ngModel)]="filterName"
+                        placeholder="Search by name or email..."
+                        style="min-width: 14rem" />
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label class="font-semibold text-sm">Role</label>
+                    <p-select
+                        [options]="roleOptions"
+                        [(ngModel)]="selectedRole"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="All roles"
+                        [showClear]="true"
+                        [style]="{ minWidth: '10rem' }">
+                    </p-select>
+                </div>
+                <div class="flex flex-col gap-2">
+                    <label class="font-semibold text-sm">Status</label>
+                    <p-select
+                        [options]="statusOptions"
+                        [(ngModel)]="selectedStatus"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="All"
+                        [showClear]="true"
+                        [style]="{ minWidth: '10rem' }">
+                    </p-select>
+                </div>
+                <div class="flex items-end">
+                    <p-button label="Apply" icon="pi pi-search" (onClick)="applyFilters()" />
+                </div>
+                <div class="flex items-end ml-auto">
+                    <p-button label="New Tenant User" icon="pi pi-plus" severity="secondary" (onClick)="addUser.emit()" />
+                </div>
+            </div>
+        </div>
+
         <p-table
             *ngIf="!loading"
-            #dt
             [value]="filteredUsers"
             [rows]="10"
             [paginator]="true"
-            [globalFilterFields]="['tenantName', 'displayName', 'email', 'roleCode']"
             [tableStyle]="{ 'min-width': '75rem' }"
             [rowHover]="true"
             dataKey="id"
@@ -49,15 +103,6 @@ interface TenantUser {
             [showCurrentPageReport]="true"
             [rowsPerPageOptions]="[10, 20, 30]"
         >
-            <ng-template #caption>
-                <div class="flex items-center justify-between">
-                    <h5 class="m-0">Manage Tenant Users</h5>
-                    <p-iconfield>
-                        <p-inputicon styleClass="pi pi-search" />
-                        <input pInputText type="text" (input)="onGlobalFilter($event)" placeholder="Search..." />
-                    </p-iconfield>
-                </div>
-            </ng-template>
             <ng-template #header>
                 <tr>
                     <th pSortableColumn="tenantName" style="min-width:10rem; max-width:150px">
@@ -101,22 +146,22 @@ interface TenantUser {
                         <p-tag [value]="user.roleCode || 'TENANT'" severity="info" />
                     </td>
                     <td>
-                        <p-tag 
-                            [value]="user.isActive ? 'Active' : 'Inactive'" 
+                        <p-tag
+                            [value]="user.isActive ? 'Active' : 'Inactive'"
                             [severity]="user.isActive ? 'success' : 'danger'" />
                     </td>
                     <td>
-                        <p-button 
-                            icon="pi pi-pencil" 
-                            class="mr-2" 
-                            [rounded]="true" 
-                            [outlined]="true" 
+                        <p-button
+                            icon="pi pi-pencil"
+                            class="mr-2"
+                            [rounded]="true"
+                            [outlined]="true"
                             (click)="onEditUser(user.id)" />
-                        <p-button 
-                            icon="pi pi-trash" 
-                            severity="danger" 
-                            [rounded]="true" 
-                            [outlined]="true" 
+                        <p-button
+                            icon="pi pi-trash"
+                            severity="danger"
+                            [rounded]="true"
+                            [outlined]="true"
                             (click)="onDeleteUser(user.id)" />
                     </td>
                 </tr>
@@ -134,12 +179,22 @@ export class TenantsCrudTableWidget implements OnInit {
 
     @Output() editUser = new EventEmitter<string>();
     @Output() deleteUser = new EventEmitter<string>();
-
-    @ViewChild('dt') dt!: Table;
+    @Output() addUser = new EventEmitter<void>();
 
     allUsers: TenantUser[] = [];
     filteredUsers: TenantUser[] = [];
     loading: boolean = true;
+    filterName: string = '';
+
+    organizationOptions: { label: string; value: string | null }[] = [];
+    roleOptions: { label: string; value: string | null }[] = [];
+    statusOptions = [
+        { label: 'Active', value: true },
+        { label: 'Inactive', value: false },
+    ];
+    selectedOrganization: string | null = null;
+    selectedRole: string | null = null;
+    selectedStatus: boolean | null = null;
 
     ngOnInit() {
         this.loadUsers();
@@ -149,21 +204,49 @@ export class TenantsCrudTableWidget implements OnInit {
         this.loading = true;
         this.http.get<TenantUser[]>(this.apiUrl + '?includeInactive=true').subscribe({
             next: (users) => {
-                // Filter only role 2 (tenant accounts)
                 this.allUsers = users;
-                this.filteredUsers = users.filter(user => user.role === '2');
                 this.loading = false;
-                console.log('✅ Loaded tenant users:', this.filteredUsers);
+
+                const tenantUsers = users.filter(user => user.role === '2');
+                const uniqueOrgs = [...new Set(tenantUsers.map(u => u.tenantName).filter(Boolean))].sort();
+                this.organizationOptions = uniqueOrgs.map(o => ({ label: o, value: o }));
+
+                const uniqueRoles = [...new Set(tenantUsers.map(u => u.roleCode).filter(Boolean))].sort();
+                this.roleOptions = uniqueRoles.map(r => ({ label: r, value: r }));
+
+                this.applyFilters();
             },
             error: (error) => {
-                console.error('❌ Error loading users:', error);
+                console.error('Error loading users:', error);
                 this.loading = false;
             }
         });
     }
 
-    onGlobalFilter(event: Event) {
-        this.dt.filterGlobal((event.target as HTMLInputElement).value, 'contains');
+    applyFilters() {
+        let result = this.allUsers.filter((user: any) => user.role === '2');
+
+        if (this.selectedOrganization) {
+            result = result.filter((u: any) => u.tenantName === this.selectedOrganization);
+        }
+
+        if (this.filterName?.trim()) {
+            const term = this.filterName.trim().toLowerCase();
+            result = result.filter((u: any) =>
+                u.displayName?.toLowerCase().includes(term) ||
+                u.email?.toLowerCase().includes(term)
+            );
+        }
+
+        if (this.selectedRole) {
+            result = result.filter((u: any) => u.roleCode === this.selectedRole);
+        }
+
+        if (this.selectedStatus !== null && this.selectedStatus !== undefined) {
+            result = result.filter((u: any) => u.isActive === this.selectedStatus);
+        }
+
+        this.filteredUsers = result;
     }
 
     onEditUser(userId: string) {

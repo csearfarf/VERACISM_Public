@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VERACISMAPI.Helpers;
 using VERACISMAPI.Models;
 using VERACISMAPI.Services;
 
@@ -53,7 +54,7 @@ public class VerifyController : ControllerBase
 
         try
         {
-            _logger.LogInformation("Viewing encrypted file: CID={Cid}, Filename={Filename}", cid, filename);
+            _logger.LogInformation("Viewing encrypted file: CID={Cid}, Filename={Filename}", LogSanitizer.Sanitize(cid), LogSanitizer.Sanitize(filename));
 
             var url = $"{_lighthouseConfig.ServiceUrl}/view-encrypted/{cid}";
             if (!string.IsNullOrWhiteSpace(filename))
@@ -85,12 +86,12 @@ public class VerifyController : ControllerBase
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogError(ex, "HTTP error while viewing encrypted file: CID={Cid}", cid);
+            _logger.LogError(ex, "HTTP error while viewing encrypted file: CID={Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Failed to connect to Lighthouse service", details = ex.Message });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error viewing encrypted file: CID={Cid}", cid);
+            _logger.LogError(ex, "Error viewing encrypted file: CID={Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Failed to view encrypted file", details = ex.Message });
         }
     }
@@ -109,7 +110,7 @@ public class VerifyController : ControllerBase
 
         try
         {
-            _logger.LogInformation("Downloading encrypted file: CID={Cid}, Filename={Filename}", cid, filename);
+            _logger.LogInformation("Downloading encrypted file: CID={Cid}, Filename={Filename}", LogSanitizer.Sanitize(cid), LogSanitizer.Sanitize(filename));
 
             var url = $"{_lighthouseConfig.ServiceUrl}/download-encrypted/{cid}";
             if (!string.IsNullOrWhiteSpace(filename))
@@ -137,12 +138,12 @@ public class VerifyController : ControllerBase
         }
         catch (HttpRequestException ex)
         {
-            _logger.LogError(ex, "HTTP error while downloading encrypted file: CID={Cid}", cid);
+            _logger.LogError(ex, "HTTP error while downloading encrypted file: CID={Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Failed to connect to Lighthouse service", details = ex.Message });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error downloading encrypted file: CID={Cid}", cid);
+            _logger.LogError(ex, "Error downloading encrypted file: CID={Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Failed to download encrypted file", details = ex.Message });
         }
     }
@@ -222,9 +223,8 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
-        // 1 ── look up stored report
+        // 1 ── look up stored report for tenant isolation check
         var report = await _reportRepo.GetByCidAsync(cid);
-        var storedSha256Hex = report != null ? Convert.ToHexString(report.Sha256) : null;
 
         // ── Tenant isolation: non-admins may only verify their own reports ──
         var isAdmin = User.HasClaim(c =>
@@ -245,6 +245,44 @@ public class VerifyController : ControllerBase
                 return Forbid();
         }
 
+        // 2 ── use a coarse, non-PII label (JWT sub/email must not be stored in the public log)
+        var verifiedBy = "authenticated";
+
+        // 3 ── delegate to shared verification logic
+        return await PerformVerificationCheckAsync(cid, verifiedBy, ct);
+    }
+
+    /// <summary>
+    /// Public (anonymous) live verification — fetches from Lighthouse, computes SHA-256, checks Filfox.
+    /// No authentication required. Intended for employers and external document verifiers.
+    /// </summary>
+    [HttpGet("public-check/{cid}")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> PublicCheckVerification([FromRoute] string cid, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(cid))
+            return BadRequest(new { error = "CID is required" });
+
+        return await PerformVerificationCheckAsync(cid, "public", ct);
+    }
+
+    /// <summary>
+    /// Shared verification logic used by both authenticated and public check endpoints.
+    /// Fetches file from Lighthouse, computes SHA-256, compares to stored hash, checks Filfox,
+    /// writes a VerificationLog entry, and returns the verification result.
+    /// </summary>
+    private async Task<IActionResult> PerformVerificationCheckAsync(
+        string cid, string verifiedBy, CancellationToken ct)
+    {
+        // 1 ── look up stored report — abort early if CID is not registered
+        var report = await _reportRepo.GetByCidAsync(cid);
+        if (report == null)
+            return NotFound(new { error = "CID not found in VERACISM" });
+
+        var storedSha256Hex = Convert.ToHexString(report.Sha256);
+
         // 2 ── fetch file from Lighthouse (best-effort)
         string? computedSha256Hex = null;
         bool?   sha256Match       = null;
@@ -263,34 +301,37 @@ public class VerifyController : ControllerBase
             if (response.IsSuccessStatusCode)
             {
                 inLighthouse = true;
-                var fileBytes    = await response.Content.ReadAsByteArrayAsync(ct);
                 byte[] hashBytes;
                 using (var sha = System.Security.Cryptography.SHA256.Create())
-                    hashBytes = sha.ComputeHash(fileBytes);
+                await using (var stream = await response.Content.ReadAsStreamAsync(ct))
+                    hashBytes = await sha.ComputeHashAsync(stream, ct);
                 computedSha256Hex = Convert.ToHexString(hashBytes);
 
-                if (storedSha256Hex != null)
-                    sha256Match = string.Equals(computedSha256Hex, storedSha256Hex, StringComparison.OrdinalIgnoreCase);
+                sha256Match = string.Equals(computedSha256Hex, storedSha256Hex, StringComparison.OrdinalIgnoreCase);
 
-                // Write VerificationLog if we have a report
+                // Persist VerificationLog in a separate try/catch so a DB failure does NOT
+                // clobber lighthouseError or alter the verification result.
                 if (report != null)
                 {
-                    string? filfoxRefForLog = null;
-                    try { filfoxRefForLog = await _filfoxService.GetFilfoxUrlAsync(cid, ct); } catch { /* best-effort */ }
-
-                    var verifiedBy = User.FindFirst("sub")?.Value
-                        ?? User.FindFirst("https://veracism.com/email")?.Value
-                        ?? "authenticated";
-
-                    await _verificationLogRepo.CreateAsync(new CreateVerificationLogRequest
+                    try
                     {
-                        ReportId      = report.ReportId,
-                        CidChecked    = cid,
-                        Sha256Checked = hashBytes,
-                        IsMatch       = sha256Match ?? false,
-                        FilfoxRef     = filfoxRefForLog,
-                        VerifiedBy    = verifiedBy
-                    });
+                        string? filfoxRefForLog = null;
+                        try { filfoxRefForLog = await _filfoxService.GetFilfoxUrlAsync(cid, ct); } catch { /* best-effort */ }
+
+                        await _verificationLogRepo.CreateAsync(new CreateVerificationLogRequest
+                        {
+                            ReportId      = report.ReportId,
+                            CidChecked    = cid,
+                            Sha256Checked = hashBytes,
+                            IsMatch       = sha256Match ?? false,
+                            FilfoxRef     = filfoxRefForLog,
+                            VerifiedBy    = verifiedBy
+                        });
+                    }
+                    catch (Exception dbEx)
+                    {
+                        _logger.LogWarning(dbEx, "Failed to persist verification log for CID={Cid}", LogSanitizer.Sanitize(cid));
+                    }
                 }
             }
             else
@@ -300,8 +341,8 @@ public class VerifyController : ControllerBase
         }
         catch (Exception ex)
         {
-            lighthouseError = ex.Message;
-            _logger.LogWarning(ex, "Lighthouse fetch failed during public check for CID={Cid}", cid);
+            lighthouseError = "Lighthouse unavailable";
+            _logger.LogWarning(ex, "Lighthouse fetch failed during verification check for CID={Cid}", LogSanitizer.Sanitize(cid));
         }
 
         // 3 ── check Filfox
@@ -314,7 +355,7 @@ public class VerifyController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Filfox check failed for CID={Cid}", cid);
+            _logger.LogWarning(ex, "Filfox check failed for CID={Cid}", LogSanitizer.Sanitize(cid));
         }
 
         // 4 ── compose result
@@ -359,7 +400,7 @@ public class VerifyController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to fetch Lighthouse deal status for CID={Cid}", cid);
+            _logger.LogWarning(ex, "Failed to fetch Lighthouse deal status for CID={Cid}", LogSanitizer.Sanitize(cid));
             return Content("[]", "application/json");
         }
     }
@@ -392,7 +433,7 @@ public class VerifyController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error retrieving verification log for CID={Cid}", cid);
+            _logger.LogError(ex, "Error retrieving verification log for CID={Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Failed to retrieve verification log" });
         }
     }
@@ -418,16 +459,16 @@ public class VerifyController : ControllerBase
                 isMatch = string.Equals(computedHashHex, storedHashHex, StringComparison.OrdinalIgnoreCase);
                 _logger.LogInformation(
                     "SHA-256 verification CID={Cid}: computed={Computed}, stored={Stored}, match={Match}",
-                    cid, computedHashHex, storedHashHex, isMatch);
+                    LogSanitizer.Sanitize(cid), computedHashHex, storedHashHex, isMatch);
             }
             else
             {
-                _logger.LogWarning("No report found for CID={Cid}, skipping SHA-256 comparison", cid);
+                _logger.LogWarning("No report found for CID={Cid}, skipping SHA-256 comparison", LogSanitizer.Sanitize(cid));
             }
 
             string? filfoxRef = null;
             try { filfoxRef = await _filfoxService.GetFilfoxUrlAsync(cid); }
-            catch (Exception ex) { _logger.LogWarning(ex, "Filfox lookup failed for CID={Cid}", cid); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Filfox lookup failed for CID={Cid}", LogSanitizer.Sanitize(cid)); }
 
             var verifiedBy = User.FindFirst("sub")?.Value ?? "public";
 
@@ -450,7 +491,7 @@ public class VerifyController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to record verification for CID={Cid} — file will still be served", cid);
+            _logger.LogError(ex, "Failed to record verification for CID={Cid} — file will still be served", LogSanitizer.Sanitize(cid));
         }
     }
 }

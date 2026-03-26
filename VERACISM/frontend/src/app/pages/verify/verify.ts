@@ -209,7 +209,7 @@ export class VerifyPage implements OnInit, OnDestroy {
             if (isAuth && this.cid()) {
                 this.loadVerifyAccess();
             } else if (!isAuth) {
-                this.canVerify.set(false);
+                this.canVerify.set(true);
             }
         });
     }
@@ -257,7 +257,11 @@ export class VerifyPage implements OnInit, OnDestroy {
         this.isChecking.set(true);
         this.checkResult.set(null);
 
-        this.fileService.checkVerification(this.cid()).subscribe({
+        const check$ = this.isAuthenticated()
+            ? this.fileService.checkVerification(this.cid())
+            : this.fileService.checkVerificationPublic(this.cid());
+
+        check$.subscribe({
             next: (result) => {
                 this.checkResult.set(result);
                 this.isChecking.set(false);

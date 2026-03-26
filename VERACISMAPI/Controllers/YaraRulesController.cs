@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VERACISMAPI.Helpers;
 
 namespace VERACISMAPI.Controllers;
 
@@ -76,12 +78,15 @@ public class YaraRulesController : ControllerBase
             Directory.CreateDirectory(_rulesDir);
 
         var safeFilename = Path.GetFileName(ruleset.FileName);
+        if (!IsValidFilename(safeFilename))
+            return BadRequest(new { error = "Invalid filename. Only .yar files with safe names are allowed." });
+
         var destPath     = Path.Combine(_rulesDir, safeFilename);
 
         await using var stream = new FileStream(destPath, FileMode.Create, FileAccess.Write);
         await ruleset.CopyToAsync(stream);
 
-        _logger.LogInformation("YARA ruleset uploaded: {Filename} ({Size} bytes)", safeFilename, ruleset.Length);
+        _logger.LogInformation("YARA ruleset uploaded: {Filename} ({Size} bytes)", LogSanitizer.Sanitize(safeFilename), ruleset.Length);
         return Ok(new { message = "Ruleset uploaded successfully", filename = safeFilename, sizeBytes = ruleset.Length });
     }
 
@@ -101,17 +106,20 @@ public class YaraRulesController : ControllerBase
         var enabledPath  = Path.Combine(_rulesDir, baseName);
         var disabledPath = enabledPath + ".disabled";
 
+        if (!IsWithinRulesDir(enabledPath) || !IsWithinRulesDir(disabledPath))
+            return BadRequest(new { error = "Invalid rule file path." });
+
         if (System.IO.File.Exists(enabledPath))
         {
             System.IO.File.Move(enabledPath, disabledPath);
-            _logger.LogInformation("YARA ruleset disabled: {Filename}", baseName);
+            _logger.LogInformation("YARA ruleset disabled: {Filename}", LogSanitizer.Sanitize(baseName));
             return Ok(new { message = "Ruleset disabled", status = "Disabled", filename = baseName + ".disabled" });
         }
 
         if (System.IO.File.Exists(disabledPath))
         {
             System.IO.File.Move(disabledPath, enabledPath);
-            _logger.LogInformation("YARA ruleset enabled: {Filename}", baseName);
+            _logger.LogInformation("YARA ruleset enabled: {Filename}", LogSanitizer.Sanitize(baseName));
             return Ok(new { message = "Ruleset enabled", status = "Enabled", filename = baseName });
         }
 
@@ -132,17 +140,20 @@ public class YaraRulesController : ControllerBase
         var disabledPath = fullPath.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
             ? fullPath : fullPath + ".disabled";
 
+        if (!IsWithinRulesDir(fullPath) || !IsWithinRulesDir(disabledPath))
+            return BadRequest(new { error = "Invalid rule file path." });
+
         if (System.IO.File.Exists(fullPath))
         {
             System.IO.File.Delete(fullPath);
-            _logger.LogInformation("YARA ruleset deleted: {Filename}", filename);
+            _logger.LogInformation("YARA ruleset deleted: {Filename}", LogSanitizer.Sanitize(filename));
             return Ok(new { message = "Ruleset deleted" });
         }
 
         if (System.IO.File.Exists(disabledPath))
         {
             System.IO.File.Delete(disabledPath);
-            _logger.LogInformation("YARA ruleset deleted (was disabled): {Filename}", filename);
+            _logger.LogInformation("YARA ruleset deleted (was disabled): {Filename}", LogSanitizer.Sanitize(filename));
             return Ok(new { message = "Ruleset deleted" });
         }
 
@@ -322,7 +333,31 @@ public class YaraRulesController : ControllerBase
         !string.IsNullOrWhiteSpace(name) &&
         !name.Contains("..") &&
         !name.Contains('/') &&
-        !name.Contains('\\');
+        !name.Contains('\\') &&
+        !name.Contains('\r') &&
+        !name.Contains('\n') &&
+        (name.EndsWith(".yar", StringComparison.OrdinalIgnoreCase) ||
+         name.EndsWith(".yar.disabled", StringComparison.OrdinalIgnoreCase));
+
+    private bool IsWithinRulesDir(string path)
+    {
+        if (string.IsNullOrWhiteSpace(_rulesDir))
+            return false;
+
+        try
+        {
+            var fullPath   = Path.GetFullPath(path);
+            var baseDir    = Path.GetFullPath(_rulesDir + Path.DirectorySeparatorChar);
+            var comparison = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            return fullPath.StartsWith(baseDir, comparison);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private async Task<(List<object> matches, string rawOutput)> RunYaraAsync(
         string rulesFile, string targetFile, CancellationToken ct = default)

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Cryptography;
 using System.Text.Json;
+using VERACISMAPI.Helpers;
 using VERACISMAPI.Models;
 using VERACISMAPI.Services;
 
@@ -91,7 +92,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 GetReportByCid error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 GetReportByCid error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Internal server error" });
         }
     }
@@ -123,7 +124,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 Verify error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 Verify error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Internal server error" });
         }
     }
@@ -156,7 +157,7 @@ public class V1Controller : ControllerBase
             {
                 var errorContent = await response.Content.ReadAsStringAsync();
                 _logger.LogError("Lighthouse download failed for CID {Cid}: {StatusCode} - {Error}",
-                    cid, response.StatusCode, errorContent);
+                    LogSanitizer.Sanitize(cid), response.StatusCode, errorContent);
                 return StatusCode(502, new { error = "Failed to retrieve file from storage" });
             }
 
@@ -168,7 +169,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 DownloadByCid error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 DownloadByCid error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Failed to retrieve file" });
         }
     }
@@ -235,33 +236,45 @@ public class V1Controller : ControllerBase
                     continue;
                 }
 
-                var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{f.FileName}");
-                tempFiles.Add(tempPath);
+                var safeFileName = Path.GetFileName(f.FileName); // kept for logs/metadata only
+                var rawExt = Path.GetExtension(f.FileName);
+                var safeExt = rawExt.Length > 1 && rawExt.Length <= 10 &&
+                              rawExt.All(c => char.IsLetter(c) || c == '.')
+                    ? rawExt.ToLowerInvariant() : "";
+                var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}{safeExt}");
+                var resolvedTempPath = Path.GetFullPath(tempPath);
+                var resolvedTempBase = Path.GetFullPath(Path.GetTempPath());
+                if (!resolvedTempPath.StartsWith(resolvedTempBase, StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogWarning("Blocked path traversal attempt in temp file path: {Path}", resolvedTempPath);
+                    return BadRequest(new { error = "Invalid file name." });
+                }
+                tempFiles.Add(resolvedTempPath);
 
-                using (var targetFs = System.IO.File.Create(tempPath))
+                using (var targetFs = System.IO.File.Create(resolvedTempPath))
                 using (var src = f.OpenReadStream())
                     await src.CopyToAsync(targetFs, ct);
 
                 byte[] sha256Hash;
                 using (var sha256 = SHA256.Create())
-                using (var fsForHash = System.IO.File.OpenRead(tempPath))
+                using (var fsForHash = System.IO.File.OpenRead(resolvedTempPath))
                     sha256Hash = sha256.ComputeHash(fsForHash);
 
                 // ClamAV scan
-                using var clamStream = System.IO.File.OpenRead(tempPath);
+                using var clamStream = System.IO.File.OpenRead(resolvedTempPath);
                 var clamResult = await ClamClient.ScanPathAsync(clamStream, f.FileName, _clamConfig, ct);
 
                 // YARA scan
                 YaraScanResult? yaraResult = null;
-                try { yaraResult = await _yaraService.ScanFileAsync(tempPath, ct); }
-                catch (Exception ex) { _logger.LogError(ex, "YARA scan error: {FileName}", f.FileName); }
+                try { yaraResult = await _yaraService.ScanFileAsync(resolvedTempPath, ct); }
+                catch (Exception ex) { _logger.LogError(ex, "YARA scan error: {FileName}", LogSanitizer.Sanitize(safeFileName)); }
 
                 // PDF phishing analysis
                 PdfAnalysisResult? pdfAnalysis = null;
                 if (Path.GetExtension(f.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                 {
-                    try { pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(tempPath); }
-                    catch (Exception ex) { _logger.LogError(ex, "PDF analysis error: {FileName}", f.FileName); }
+                    try { pdfAnalysis = await _pdfAnalyzer.AnalyzePdfAsync(resolvedTempPath); }
+                    catch (Exception ex) { _logger.LogError(ex, "PDF analysis error: {FileName}", LogSanitizer.Sanitize(safeFileName)); }
                 }
 
                 var threatLevel = DetermineThreatLevelV1(clamResult.Infected, yaraResult, pdfAnalysis);
@@ -333,14 +346,14 @@ public class V1Controller : ControllerBase
                 {
                     try
                     {
-                        using var uploadStream = System.IO.File.OpenRead(tempPath);
+                        using var uploadStream = System.IO.File.OpenRead(resolvedTempPath);
                         var uploadResponse = await _lighthouseStorage.UploadFileAsync(uploadStream, f.FileName, ct);
                         lighthouseCid = uploadResponse.Hash;
                         await _reportRepo.UpdateCidAsync(report.ReportId, lighthouseCid);
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Lighthouse upload error: {FileName}", f.FileName);
+                        _logger.LogError(ex, "Lighthouse upload error: {FileName}", LogSanitizer.Sanitize(safeFileName));
                     }
                 }
 
@@ -429,7 +442,7 @@ public class V1Controller : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "V1 StorageStatus error for CID {Cid}", cid);
+            _logger.LogError(ex, "V1 StorageStatus error for CID {Cid}", LogSanitizer.Sanitize(cid));
             return StatusCode(500, new { error = "Internal server error" });
         }
     }

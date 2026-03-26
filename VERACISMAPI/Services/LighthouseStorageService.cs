@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VERACISMAPI.Helpers;
 using VERACISMAPI.Models;
 
 namespace VERACISMAPI.Services;
@@ -37,7 +38,7 @@ public class LighthouseStorageService : ILighthouseStorageService
 
             var uploadUrl = $"{_config.ServiceUrl}/upload-encrypted";
 
-            _logger.LogInformation("Uploading encrypted file to Lighthouse service: {FileName} → {Url}", fileName, uploadUrl);
+            _logger.LogInformation("Uploading encrypted file to Lighthouse service: {FileName} → {Url}", LogSanitizer.Sanitize(fileName), uploadUrl);
 
             var request = new HttpRequestMessage(HttpMethod.Post, uploadUrl);
             request.Content = content;
@@ -69,7 +70,7 @@ public class LighthouseStorageService : ILighthouseStorageService
                 throw new Exception("Invalid response from Lighthouse encryption service: missing CID");
             }
 
-            _logger.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID}", fileName, encryptedResponse.Cid);
+            _logger.LogInformation("File uploaded to Lighthouse (encrypted): {FileName}, CID: {CID}", LogSanitizer.Sanitize(fileName), encryptedResponse.Cid);
 
             // Map to LighthouseUploadResponse (Hash = CID)
             return new LighthouseUploadResponse
@@ -81,7 +82,7 @@ public class LighthouseStorageService : ILighthouseStorageService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error uploading file to Lighthouse service: {FileName}", fileName);
+            _logger.LogError(ex, "Error uploading file to Lighthouse service: {FileName}", LogSanitizer.Sanitize(fileName));
             throw;
         }
     }

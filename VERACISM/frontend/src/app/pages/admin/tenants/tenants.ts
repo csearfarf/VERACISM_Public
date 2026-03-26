@@ -5,8 +5,6 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { ApiConfig } from '../../../services/api.config';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
-import { ButtonModule } from 'primeng/button';
-import { ToolbarModule } from 'primeng/toolbar';
 import { TenantsCrudTableWidget } from './components/tenantscrudtablewidget';
 import { TenantUserEditDialog } from './components/tenant-user-edit-dialog';
 import { NewTenantUserDialog } from './components/new-tenant-user-dialog';
@@ -18,8 +16,6 @@ import { NewTenantUserDialog } from './components/new-tenant-user-dialog';
         CommonModule,
         ToastModule,
         ConfirmDialogModule,
-        ButtonModule,
-        ToolbarModule,
         TenantsCrudTableWidget,
         TenantUserEditDialog,
         NewTenantUserDialog
@@ -31,15 +27,10 @@ import { NewTenantUserDialog } from './components/new-tenant-user-dialog';
                 <p class="text-lg text-600 mb-0">Manage all tenant accounts and their settings</p>
             </div>
 
-            <p-toolbar styleClass="mb-6">
-                <ng-template #start>
-                    <p-button label="New Tenant User" icon="pi pi-plus" severity="secondary" (onClick)="showNewUserDialog = true" />
-                </ng-template>
-            </p-toolbar>
-
             <app-tenants-crud-table-widget
                 (editUser)="onEditUser($event)"
                 (deleteUser)="onDeleteUser($event)"
+                (addUser)="showNewUserDialog = true"
             />
         </div>
 
