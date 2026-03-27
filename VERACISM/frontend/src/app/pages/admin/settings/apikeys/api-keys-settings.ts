@@ -297,8 +297,8 @@ export class ApiKeysSettings implements OnInit {
     loadClients() {
         this.loading = true;
         this.fileService.getApiClients(this.filterTenantId).subscribe({
-            next: (response) => {
-                this.clients = response.data;
+            next: (response: any) => {
+                this.clients = Array.isArray(response) ? response : (response?.data ?? []);
                 this.applyFilters();
                 this.loading = false;
             },
