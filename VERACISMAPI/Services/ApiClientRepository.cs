@@ -8,7 +8,7 @@ namespace VERACISMAPI.Services;
 
 public interface IApiClientRepository
 {
-    Task<List<ApiClient>> GetByTenantAsync(int tenantId);
+    Task<(List<ApiClient> data, int total)> GetByTenantAsync(int tenantId, int page = 1, int pageSize = 20);
     Task<ApiClient?> GetByIdAsync(long clientId);
     Task<(ApiClient client, string rawApiKey)> CreateAsync(int tenantId, CreateApiClientRequest request, Guid? userId = null);
     Task<ApiClient?> GetByUserIdAsync(Guid userId);
@@ -29,21 +29,36 @@ public class ApiClientRepository : IApiClientRepository
         _logger = logger;
     }
 
-    public async Task<List<ApiClient>> GetByTenantAsync(int tenantId)
+    public async Task<(List<ApiClient> data, int total)> GetByTenantAsync(int tenantId, int page = 1, int pageSize = 20)
     {
+        const int maxPageSize = 100;
+        pageSize = Math.Clamp(pageSize, 1, maxPageSize);
+        page = Math.Max(page, 1);
+        var offset = (page - 1) * pageSize;
+
         using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
 
+        // Get total count
+        using var countCmd = new SqlCommand(
+            "SELECT COUNT(*) FROM ApiClient WHERE tenant_id = @TenantId",
+            connection);
+        countCmd.Parameters.AddWithValue("@TenantId", tenantId);
+        var total = (int)(await countCmd.ExecuteScalarAsync())!;
+
+        // Get paginated results
         using var cmd = new SqlCommand(
-            "SELECT client_id, tenant_id, UserID, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE tenant_id = @TenantId ORDER BY created_at DESC",
+            "SELECT client_id, tenant_id, UserID, name, scope_json, is_active, created_at, api_key_prefix FROM ApiClient WHERE tenant_id = @TenantId ORDER BY created_at DESC OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY",
             connection);
         cmd.Parameters.AddWithValue("@TenantId", tenantId);
+        cmd.Parameters.AddWithValue("@Offset", offset);
+        cmd.Parameters.AddWithValue("@PageSize", pageSize);
 
         var results = new List<ApiClient>();
         using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
             results.Add(MapApiClient(reader));
-        return results;
+        return (results, total);
     }
 
     public async Task<ApiClient?> GetByIdAsync(long clientId)

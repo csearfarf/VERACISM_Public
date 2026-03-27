@@ -964,11 +964,19 @@ public class UsersController : ControllerBase
 
       var updatedUser = await _userRepository.UpdateAsync(user);
 
-      // Update matching ApiClient for this tenant
+      // Update matching ApiClient for this tenant (search all pages)
       if (request.Scopes != null || request.DisplayName != null)
       {
-        var clients = await _apiClientRepo.GetByTenantAsync(tenantId);
-        var linkedClient = clients.FirstOrDefault(c => c.Name == oldDisplayName);
+        ApiClient? linkedClient = null;
+        int searchPage = 1;
+        const int searchPageSize = 100;
+        while (linkedClient == null)
+        {
+          var (pageClients, total) = await _apiClientRepo.GetByTenantAsync(tenantId, searchPage, searchPageSize);
+          linkedClient = pageClients.FirstOrDefault(c => c.Name == oldDisplayName);
+          if (linkedClient != null || searchPage * searchPageSize >= total) break;
+          searchPage++;
+        }
         if (linkedClient != null)
         {
           await _apiClientRepo.UpdateAsync(linkedClient.ClientId, tenantId, new UpdateApiClientRequest
@@ -1012,9 +1020,18 @@ public class UsersController : ControllerBase
       if (user == null || user.TenantId != tenantId)
         return NotFound(new { error = "User not found" });
 
-      // Delete related ApiClient records (match by display name within tenant)
-      var clients = await _apiClientRepo.GetByTenantAsync(tenantId);
-      var linkedClients = clients.Where(c => c.Name == user.DisplayName).ToList();
+      // Delete related ApiClient records (match by display name across all pages)
+      var linkedClients = new List<ApiClient>();
+      int deletePage = 1;
+      const int deletePageSize = 100;
+      int deleteTotal;
+      do
+      {
+        var (pageClients, total) = await _apiClientRepo.GetByTenantAsync(tenantId, deletePage, deletePageSize);
+        deleteTotal = total;
+        linkedClients.AddRange(pageClients.Where(c => c.Name == user.DisplayName));
+        deletePage++;
+      } while ((deletePage - 1) * deletePageSize < deleteTotal);
       foreach (var client in linkedClients)
         await _apiClientRepo.DeleteAsync(client.ClientId, tenantId);
 

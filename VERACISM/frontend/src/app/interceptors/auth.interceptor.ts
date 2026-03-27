@@ -36,10 +36,21 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         }
     };
 
-    // Check if this is a public endpoint using startsWith on the pathname so that
-    // query parameters and unrelated routes cannot cause a false match.
+    // Normalize to the /api-onwards segment so a production prefix
+    // (e.g. /Veracism/api/...) doesn't affect matching.
     const pathname = getPathname(req.url);
-    const isPublicEndpoint = publicEndpoints.some(endpoint => pathname.startsWith(endpoint));
+    const apiIndex = pathname.indexOf('/api');
+    const apiPath = apiIndex !== -1 ? pathname.slice(apiIndex) : pathname;
+
+    // Boundary-safe match: endpoint must be an exact match or a true path prefix
+    // (followed by '/'), not merely a substring. Entries that already end with '/'
+    // are treated as prefix patterns; others require an exact match or '/'-delimited prefix.
+    const isPublicEndpoint = publicEndpoints.some(endpoint => {
+        if (endpoint.endsWith('/')) {
+            return apiPath.startsWith(endpoint) || apiPath === endpoint.slice(0, -1);
+        }
+        return apiPath === endpoint || apiPath.startsWith(endpoint + '/');
+    });
 
     if (isPublicEndpoint) {
         console.log('🌐 Public endpoint, skipping auth:', req.url);

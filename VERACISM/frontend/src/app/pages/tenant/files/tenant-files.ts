@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, HostListener, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { UploadConfigWidget } from './components/uploadconfigwidget';
 import { FileUploadWidget } from './components/fileuploadwidget';
@@ -10,6 +10,7 @@ import { HttpEventType } from '@angular/common/http';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { HasPendingUpload } from '../../../guards/pending-upload.guard';
 
 @Component({
     selector: 'app-tenant-files',
@@ -63,13 +64,26 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
         </div>
     `
 })
-export class TenantFiles implements OnInit {
+export class TenantFiles implements OnInit, HasPendingUpload {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
 
     files: any[] = [];
     uploading: boolean = false;
+
+    /** Satisfies the HasPendingUpload interface for the pendingUploadGuard. */
+    get uploadInProgress(): boolean {
+        return this.uploading;
+    }
+
+    @HostListener('window:beforeunload', ['$event'])
+    onBeforeUnload(event: BeforeUnloadEvent): void {
+        if (this.uploading) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
+    }
     uploadProgress: number = 0;
     uploadStatus: string = 'Uploading files...';
 
@@ -158,8 +172,39 @@ export class TenantFiles implements OnInit {
 
                     const result = event.body;
                     if (result && result.results) {
+                        let successCount = 0;
+                        let rejectedCount = 0;
+                        const rejectedReasons = new Set<string>();
+
+                        const reasonLabel = (reason: string): string => {
+                            switch (reason) {
+                                case 'unsupported_file_type': return 'unsupported file type';
+                                case 'file_too_large':        return 'file too large';
+                                case 'virus_detected':        return 'virus detected';
+                                default: return reason || 'unknown error';
+                            }
+                        };
+
                         // Show toast for each scanned file
                         result.results.forEach(fileResult => {
+                            // Check for server-side per-file rejection
+                            if (fileResult.ok === false) {
+                                rejectedCount++;
+                                rejectedReasons.add(fileResult.reason || 'unknown error');
+                                const detail = fileResult.reason === 'unsupported_file_type'
+                                    ? `${fileResult.file} could not be uploaded: unsupported file type. Allowed types: PDF, Word, Excel, PowerPoint, images, CSV, and plain text.`
+                                    : `${fileResult.file} could not be uploaded: ${reasonLabel(fileResult.reason ?? '')}.`;
+                                this.messageService.add({
+                                    severity: 'error',
+                                    summary: 'File Rejected',
+                                    detail,
+                                    life: 6000
+                                });
+                                return;
+                            }
+
+                            successCount++;
+
                             // A file is unsafe if any engine flagged it, regardless of threatLevel label
                             const isUnsafe =
                                 fileResult.clamav?.infected === true ||
@@ -179,12 +224,35 @@ export class TenantFiles implements OnInit {
                             this.messageService.add({
                                 severity,
                                 summary: `${fileResult.file} - ${effectiveThreat}`,
-                                detail: fileResult.lighthouse.uploaded ?
+                                detail: fileResult.lighthouse?.uploaded ?
                                     `Scan complete. Stored in Lighthouse: ${fileResult.lighthouse.cid}` :
                                     `Scan complete. File not stored due to threat level.`,
                                 life: 5000
                             });
                         });
+
+                        // Show summary when there is a mix of successes and rejections
+                        if (rejectedCount > 0) {
+                            const reasonSummary = rejectedReasons.size > 0
+                                ? [...rejectedReasons].map(r => reasonLabel(r)).join(', ')
+                                : 'unknown error';
+
+                            if (successCount > 0) {
+                                this.messageService.add({
+                                    severity: 'warn',
+                                    summary: 'Upload Summary',
+                                    detail: `${successCount} file(s) uploaded successfully. ${rejectedCount} file(s) rejected (${reasonSummary}).`,
+                                    life: 6000
+                                });
+                            } else {
+                                this.messageService.add({
+                                    severity: 'error',
+                                    summary: 'All Files Rejected',
+                                    detail: `${rejectedCount} file(s) were rejected (${reasonSummary}). No files were uploaded.`,
+                                    life: 6000
+                                });
+                            }
+                        }
                     }
 
                     // Reload file list and clear version mode

@@ -15,6 +15,8 @@ import { MessageModule } from 'primeng/message';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
 import { FileService } from '../../../../services/file.service';
+import { EMPTY } from 'rxjs';
+import { expand, reduce } from 'rxjs/operators';
 
 const AVAILABLE_SCOPES = [
     { label: 'Read Reports', value: 'read:reports' },
@@ -285,6 +287,7 @@ export class ApiKeysSettings implements OnInit {
 
     generatedKey = '';
     keyCopied = false;
+    private loadClientsRequestId = 0;
 
     ngOnInit() {
         this.fileService.getTenants().subscribe({
@@ -296,13 +299,32 @@ export class ApiKeysSettings implements OnInit {
 
     loadClients() {
         this.loading = true;
-        this.fileService.getApiClients(this.filterTenantId).subscribe({
-            next: (data: any[]) => {
-                this.clients = data;
+        const pageSize = 100;
+        const requestId = ++this.loadClientsRequestId;
+
+        this.fileService.getApiClients(this.filterTenantId, 1, pageSize).pipe(
+            expand((response: any) => {
+                const page: number = response?.page ?? 1;
+                const total: number = response?.total ?? 0;
+                const effectivePageSize: number = response?.pageSize ?? pageSize;
+                return page * effectivePageSize < total
+                    ? this.fileService.getApiClients(this.filterTenantId, page + 1, pageSize)
+                    : EMPTY;
+            }),
+            reduce((acc: any[], response: any) => {
+                const items = Array.isArray(response) ? response : (response?.data ?? []);
+                acc.push(...items);
+                return acc;
+            }, [])
+        ).subscribe({
+            next: (allClients: any[]) => {
+                if (requestId !== this.loadClientsRequestId) return;
+                this.clients = allClients;
                 this.applyFilters();
                 this.loading = false;
             },
             error: () => {
+                if (requestId !== this.loadClientsRequestId) return;
                 this.clients = [];
                 this.filteredClients = [];
                 this.loading = false;

@@ -27,6 +27,8 @@ export interface ScanResult {
     requestId: string;
     results: Array<{
         file: string;
+        ok?: boolean;
+        reason?: string;
         reportId: number;
         studentId?: number;
         studentName?: string;
@@ -737,12 +739,14 @@ export class FileService {
     // API Clients API
     // -------------------------------------------------------
 
-    getApiClients(tenantId?: number | null): Observable<any[]> {
+    getApiClients(tenantId?: number | null, page: number = 1, pageSize: number = 20): Observable<{ data: any[], total: number, page: number, pageSize: number }> {
         return this.auth.getAccessTokenSilently().pipe(
             switchMap(token => {
                 const headers = new HttpHeaders({ 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' });
-                const url = tenantId ? `${this.apiUrl}/apiclient?tenantId=${tenantId}` : `${this.apiUrl}/apiclient`;
-                return this.http.get<any[]>(url, { headers });
+                const params: string[] = [`page=${page}`, `pageSize=${pageSize}`];
+                if (tenantId) params.push(`tenantId=${tenantId}`);
+                const url = `${this.apiUrl}/apiclient?${params.join('&')}`;
+                return this.http.get<{ data: any[], total: number, page: number, pageSize: number }>(url, { headers });
             })
         );
     }

@@ -54,6 +54,9 @@ public class VerifyController : ControllerBase
 
         try
         {
+            var guard = await EnforceTenantOwnershipAsync(cid);
+            if (guard != null) return guard;
+
             _logger.LogInformation("Viewing encrypted file: CID={Cid}, Filename={Filename}", LogSanitizer.Sanitize(cid), LogSanitizer.Sanitize(filename));
 
             var url = $"{_lighthouseConfig.ServiceUrl}/view-encrypted/{cid}";
@@ -110,6 +113,9 @@ public class VerifyController : ControllerBase
 
         try
         {
+            var guard = await EnforceTenantOwnershipAsync(cid);
+            if (guard != null) return guard;
+
             _logger.LogInformation("Downloading encrypted file: CID={Cid}, Filename={Filename}", LogSanitizer.Sanitize(cid), LogSanitizer.Sanitize(filename));
 
             var url = $"{_lighthouseConfig.ServiceUrl}/download-encrypted/{cid}";
@@ -187,26 +193,22 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
-        var isAdmin = User.HasClaim(c =>
-            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
-            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+        var auth0UserId = GetAuth0UserId();
+        if (string.IsNullOrEmpty(auth0UserId))
+            return Unauthorized(new { error = "Invalid token" });
 
-        if (isAdmin)
+        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+        if (callerUser == null)
+            return Unauthorized(new { error = "User not recognized." });
+
+        if (IsAdminRole(callerUser.Role))
             return Ok(new { canVerify = true });
 
         var report = await _reportRepo.GetByCidAsync(cid);
         if (report == null)
             return Ok(new { canVerify = false, reason = "Report not found" });
 
-        var auth0UserId = User.FindFirst("sub")?.Value
-            ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
-        if (string.IsNullOrEmpty(auth0UserId))
-            return Unauthorized(new { error = "Invalid token" });
-
-        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
-        var canVerify  = callerUser?.TenantId == report.TenantId;
-
+        var canVerify = callerUser.TenantId == report.TenantId;
         return Ok(new { canVerify });
     }
 
@@ -227,21 +229,17 @@ public class VerifyController : ControllerBase
         var report = await _reportRepo.GetByCidAsync(cid);
 
         // ── Tenant isolation: non-admins may only verify their own reports ──
-        var isAdmin = User.HasClaim(c =>
-            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
-            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+        var auth0UserId = GetAuth0UserId();
+        if (string.IsNullOrEmpty(auth0UserId))
+            return Unauthorized(new { error = "Invalid token" });
 
-        if (!isAdmin && report != null)
+        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+        if (callerUser == null)
+            return Unauthorized(new { error = "User not recognized." });
+
+        if (!IsAdminRole(callerUser.Role) && report != null)
         {
-            var auth0UserId = User.FindFirst("sub")?.Value
-                ?? User.FindFirst("https://veracism.com/user_id")?.Value
-                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
-            if (string.IsNullOrEmpty(auth0UserId))
-                return Unauthorized(new { error = "Invalid token" });
-
-            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
-            if (callerUser == null || callerUser.TenantId != report.TenantId)
+            if (callerUser.TenantId != report.TenantId)
                 return Forbid();
         }
 
@@ -493,5 +491,44 @@ public class VerifyController : ControllerBase
         {
             _logger.LogError(ex, "Failed to record verification for CID={Cid} — file will still be served", LogSanitizer.Sanitize(cid));
         }
+    }
+
+    /// <summary>Returns true if the DB role value represents an admin. Consistent with ReportsController.</summary>
+    private static bool IsAdminRole(string? role) => role == "1";
+
+    /// <summary>
+    /// Extracts the Auth0 user ID from the JWT, checking "sub",
+    /// the custom "https://veracism.com/user_id" claim, and NameIdentifier in priority order.
+    /// </summary>
+    private string? GetAuth0UserId() =>
+        User.FindFirst("sub")?.Value
+        ?? User.FindFirst("https://veracism.com/user_id")?.Value
+        ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+    /// <summary>
+    /// Enforces tenant ownership for a given CID. Admins are allowed through unconditionally.
+    /// Returns null if access is permitted, or an IActionResult to short-circuit the request.
+    /// </summary>
+    private async Task<IActionResult?> EnforceTenantOwnershipAsync(string cid)
+    {
+        var auth0UserId = GetAuth0UserId();
+        if (string.IsNullOrEmpty(auth0UserId))
+            return Unauthorized(new { error = "Invalid token" });
+
+        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+        if (callerUser == null)
+            return Unauthorized(new { error = "User not recognized." });
+
+        if (IsAdminRole(callerUser.Role))
+            return null;
+
+        var report = await _reportRepo.GetByCidAsync(cid);
+        if (report == null)
+            return NotFound(new { error = "Document not found." });
+
+        if (callerUser.TenantId != report.TenantId)
+            return StatusCode(403, new { error = "Access to this document is not permitted." });
+
+        return null;
     }
 }

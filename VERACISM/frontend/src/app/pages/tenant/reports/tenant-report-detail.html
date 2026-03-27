@@ -170,8 +170,8 @@
                         @for (scan of getClamavResults(); track scan.scanId) {
                             <div class="flex items-center gap-3 mb-2">
                                 <p-tag
-                                    [value]="scan.result === 'CLEAN' ? 'CLEAN' : scan.result"
-                                    [severity]="scan.result === 'CLEAN' ? 'success' : 'danger'">
+                                    [value]="scan.result"
+                                    [severity]="getScanResultSeverity(scan.result)">
                                 </p-tag>
                                 <span class="text-700">{{ scan.result }}</span>
                                 <span class="text-400 text-xs ml-auto">{{ scan.scannedAt | date:'medium' }}</span>
@@ -189,7 +189,7 @@
                             <div class="flex flex-wrap items-center gap-2 mb-2">
                                 <p-tag
                                     [value]="scan.result"
-                                    [severity]="scan.result === 'CLEAN' || scan.result === 'NO_MATCH' ? 'success' : 'danger'">
+                                    [severity]="getScanResultSeverity(scan.result)">
                                 </p-tag>
                                 @if (scan.ruleName) {
                                     <p-tag [value]="scan.ruleName" severity="warning" />
