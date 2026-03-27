@@ -38,7 +38,7 @@ import { CommonModule } from '@angular/common';
                         <h3 class="text-2xl font-bold mb-4" style="color: #0f1b2d;">
                             Scan
                         </h3>
-                        <p class="text-base leading-relaxed max-w-xs mx-auto" style="color: #64748b;">
+                        <p class="text-base leading-relaxed text-center" style="color: #64748b;">
                             Upload your file and it's automatically scanned with YARA rules and ClamAV antivirus.
                             Malware and suspicious patterns are detected instantly.
                         </p>
@@ -59,7 +59,7 @@ import { CommonModule } from '@angular/common';
                         <h3 class="text-2xl font-bold mb-4" style="color: #0f1b2d;">
                             Store
                         </h3>
-                        <p class="text-base leading-relaxed max-w-xs mx-auto" style="color: #64748b;">
+                        <p class="text-base leading-relaxed text-center" style="color: #64748b;">
                             Clean files are stored on IPFS with immutable content addressing.
                             Your file receives a unique Content ID (CID) that proves its authenticity.
                         </p>
@@ -80,7 +80,7 @@ import { CommonModule } from '@angular/common';
                         <h3 class="text-2xl font-bold mb-4" style="color: #0f1b2d;">
                             Verify
                         </h3>
-                        <p class="text-base leading-relaxed max-w-xs mx-auto" style="color: #64748b;">
+                        <p class="text-base leading-relaxed text-center" style="color: #64748b;">
                             Anyone can verify the file's authenticity using the CID.
                             Access scan reports, download files, and share verification links or QR codes.
                         </p>

@@ -227,6 +227,8 @@ public class ReportsController : ControllerBase
             var auth0UserId = User.FindFirst("sub")?.Value
                 ?? User.FindFirst("https://veracism.com/user_id")?.Value
                 ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(auth0UserId))
+                return Unauthorized(new { error = "Invalid token" });
             var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
             if (callerUser == null) return Unauthorized();
             var isAdmin = callerUser.Role == "1";
@@ -356,6 +358,8 @@ public class ReportsController : ControllerBase
             var auth0UserId = User.FindFirst("sub")?.Value
                 ?? User.FindFirst("https://veracism.com/user_id")?.Value
                 ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(auth0UserId))
+                return Unauthorized(new { error = "Invalid token" });
             var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
             if (callerUser == null) return Unauthorized();
             var isAdmin = callerUser.Role == "1";

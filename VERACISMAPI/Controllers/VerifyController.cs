@@ -52,11 +52,11 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
-        var guard = await EnforceTenantOwnershipAsync(cid);
-        if (guard != null) return guard;
-
         try
         {
+            var guard = await EnforceTenantOwnershipAsync(cid);
+            if (guard != null) return guard;
+
             _logger.LogInformation("Viewing encrypted file: CID={Cid}, Filename={Filename}", LogSanitizer.Sanitize(cid), LogSanitizer.Sanitize(filename));
 
             var url = $"{_lighthouseConfig.ServiceUrl}/view-encrypted/{cid}";
@@ -111,11 +111,11 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
-        var guard = await EnforceTenantOwnershipAsync(cid);
-        if (guard != null) return guard;
-
         try
         {
+            var guard = await EnforceTenantOwnershipAsync(cid);
+            if (guard != null) return guard;
+
             _logger.LogInformation("Downloading encrypted file: CID={Cid}, Filename={Filename}", LogSanitizer.Sanitize(cid), LogSanitizer.Sanitize(filename));
 
             var url = $"{_lighthouseConfig.ServiceUrl}/download-encrypted/{cid}";

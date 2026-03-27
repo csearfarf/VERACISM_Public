@@ -173,15 +173,26 @@ export class TenantFiles implements OnInit, HasPendingUpload {
                     if (result && result.results) {
                         let successCount = 0;
                         let rejectedCount = 0;
+                        const rejectedReasons = new Set<string>();
+
+                        const reasonLabel = (reason: string): string => {
+                            switch (reason) {
+                                case 'unsupported_file_type': return 'unsupported file type';
+                                case 'file_too_large':        return 'file too large';
+                                case 'virus_detected':        return 'virus detected';
+                                default: return reason || 'unknown error';
+                            }
+                        };
 
                         // Show toast for each scanned file
                         result.results.forEach(fileResult => {
                             // Check for server-side per-file rejection
                             if (fileResult.ok === false) {
                                 rejectedCount++;
+                                rejectedReasons.add(fileResult.reason || 'unknown');
                                 const detail = fileResult.reason === 'unsupported_file_type'
                                     ? `${fileResult.file} could not be uploaded: unsupported file type. Allowed types: PDF, Word, Excel, PowerPoint, images, CSV, and plain text.`
-                                    : `${fileResult.file} could not be uploaded: ${fileResult.reason || 'unknown error'}.`;
+                                    : `${fileResult.file} could not be uploaded: ${reasonLabel(fileResult.reason ?? '')}.`;
                                 this.messageService.add({
                                     severity: 'error',
                                     summary: 'File Rejected',
@@ -220,20 +231,26 @@ export class TenantFiles implements OnInit, HasPendingUpload {
                         });
 
                         // Show summary when there is a mix of successes and rejections
-                        if (rejectedCount > 0 && successCount > 0) {
-                            this.messageService.add({
-                                severity: 'warn',
-                                summary: 'Upload Summary',
-                                detail: `${successCount} file(s) were uploaded successfully. ${rejectedCount} file(s) were rejected due to unsupported file type.`,
-                                life: 6000
-                            });
-                        } else if (rejectedCount > 0 && successCount === 0) {
-                            this.messageService.add({
-                                severity: 'error',
-                                summary: 'All Files Rejected',
-                                detail: `${rejectedCount} file(s) were rejected due to unsupported file type. No files were uploaded.`,
-                                life: 6000
-                            });
+                        if (rejectedCount > 0) {
+                            const reasonSummary = rejectedReasons.size > 0
+                                ? [...rejectedReasons].map(r => reasonLabel(r)).join(', ')
+                                : 'unknown error';
+
+                            if (successCount > 0) {
+                                this.messageService.add({
+                                    severity: 'warn',
+                                    summary: 'Upload Summary',
+                                    detail: `${successCount} file(s) uploaded successfully. ${rejectedCount} file(s) rejected (${reasonSummary}).`,
+                                    life: 6000
+                                });
+                            } else {
+                                this.messageService.add({
+                                    severity: 'error',
+                                    summary: 'All Files Rejected',
+                                    detail: `${rejectedCount} file(s) were rejected (${reasonSummary}). No files were uploaded.`,
+                                    life: 6000
+                                });
+                            }
                         }
                     }
 

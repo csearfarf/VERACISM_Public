@@ -16,7 +16,8 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { MessageModule } from 'primeng/message';
 import { TooltipModule } from 'primeng/tooltip';
 import { FileService } from '../../../services/file.service';
-import { forkJoin } from 'rxjs';
+import { forkJoin, EMPTY } from 'rxjs';
+import { expand, reduce } from 'rxjs/operators';
 
 const AVAILABLE_SCOPES = [
     { label: 'read:reports', value: 'read:reports' },
@@ -287,14 +288,32 @@ export class TenantUsers implements OnInit {
 
     loadUsers() {
         this.loading = true;
+        const pageSize = 100;
+
+        const allClients$ = this.fileService.getApiClients(undefined, 1, pageSize).pipe(
+            expand((response: any) => {
+                const page: number = response?.page ?? 1;
+                const total: number = response?.total ?? 0;
+                return page * pageSize < total
+                    ? this.fileService.getApiClients(undefined, page + 1, pageSize)
+                    : EMPTY;
+            }),
+            reduce((acc: any[], response: any) => {
+                const page = Array.isArray(response) ? response : (response?.data ?? []);
+                return [...acc, ...page];
+            }, [])
+        );
+
         forkJoin({
             users: this.fileService.getTenantUsers(true),
-            clientsResponse: this.fileService.getApiClients()
+            clients: allClients$
         }).subscribe({
-            next: ({ users, clientsResponse }: any) => {
-                const clients = Array.isArray(clientsResponse) ? clientsResponse : (clientsResponse?.data ?? []);
+            next: ({ users, clients }: any) => {
+                const clientsByName = new Map<string, any>(
+                    (clients as any[]).map((c: any) => [c.name, c])
+                );
                 this.users = users.map((u: any) => {
-                    const client = (clients as any[]).find((c: any) => c.name === u.displayName);
+                    const client = clientsByName.get(u.displayName);
                     const scopes: string[] = client?.scopeJson
                         ? (typeof client.scopeJson === 'string' ? JSON.parse(client.scopeJson) : client.scopeJson)
                         : [];

@@ -15,6 +15,8 @@ import { MessageModule } from 'primeng/message';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
 import { FileService } from '../../../../services/file.service';
+import { EMPTY } from 'rxjs';
+import { expand, reduce } from 'rxjs/operators';
 
 const AVAILABLE_SCOPES = [
     { label: 'Read Reports', value: 'read:reports' },
@@ -296,9 +298,24 @@ export class ApiKeysSettings implements OnInit {
 
     loadClients() {
         this.loading = true;
-        this.fileService.getApiClients(this.filterTenantId).subscribe({
-            next: (response: any) => {
-                this.clients = Array.isArray(response) ? response : (response?.data ?? []);
+        const pageSize = 100;
+
+        this.fileService.getApiClients(this.filterTenantId, 1, pageSize).pipe(
+            expand((response: any) => {
+                const page: number = response?.page ?? 1;
+                const total: number = response?.total ?? 0;
+                const hasMore = page * pageSize < total;
+                return hasMore
+                    ? this.fileService.getApiClients(this.filterTenantId, page + 1, pageSize)
+                    : EMPTY;
+            }),
+            reduce((acc: any[], response: any) => {
+                const page = Array.isArray(response) ? response : (response?.data ?? []);
+                return [...acc, ...page];
+            }, [])
+        ).subscribe({
+            next: (allClients: any[]) => {
+                this.clients = allClients;
                 this.applyFilters();
                 this.loading = false;
             },
