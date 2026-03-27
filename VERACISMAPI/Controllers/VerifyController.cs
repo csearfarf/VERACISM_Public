@@ -193,20 +193,14 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
-        var isAdmin = User.HasClaim(c =>
-            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
-            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
-
-        if (isAdmin)
+        if (IsAdmin())
             return Ok(new { canVerify = true });
 
         var report = await _reportRepo.GetByCidAsync(cid);
         if (report == null)
             return Ok(new { canVerify = false, reason = "Report not found" });
 
-        var auth0UserId = User.FindFirst("sub")?.Value
-            ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
+        var auth0UserId = GetAuth0UserId();
         if (string.IsNullOrEmpty(auth0UserId))
             return Unauthorized(new { error = "Invalid token" });
 
@@ -233,16 +227,9 @@ public class VerifyController : ControllerBase
         var report = await _reportRepo.GetByCidAsync(cid);
 
         // ── Tenant isolation: non-admins may only verify their own reports ──
-        var isAdmin = User.HasClaim(c =>
-            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
-            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
-
-        if (!isAdmin && report != null)
+        if (!IsAdmin() && report != null)
         {
-            var auth0UserId = User.FindFirst("sub")?.Value
-                ?? User.FindFirst("https://veracism.com/user_id")?.Value
-                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
+            var auth0UserId = GetAuth0UserId();
             if (string.IsNullOrEmpty(auth0UserId))
                 return Unauthorized(new { error = "Invalid token" });
 
@@ -501,27 +488,35 @@ public class VerifyController : ControllerBase
         }
     }
 
+    /// <summary>Returns true if the current JWT carries an admin role claim.</summary>
+    private bool IsAdmin() =>
+        User.HasClaim(c =>
+            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
+            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+
+    /// <summary>
+    /// Extracts the Auth0 user ID from the JWT, checking "sub",
+    /// the custom "https://veracism.com/user_id" claim, and NameIdentifier in priority order.
+    /// </summary>
+    private string? GetAuth0UserId() =>
+        User.FindFirst("sub")?.Value
+        ?? User.FindFirst("https://veracism.com/user_id")?.Value
+        ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
     /// <summary>
     /// Enforces tenant ownership for a given CID. Admins are allowed through unconditionally.
     /// Returns null if access is permitted, or an IActionResult to short-circuit the request.
     /// </summary>
     private async Task<IActionResult?> EnforceTenantOwnershipAsync(string cid)
     {
-        var isAdmin = User.HasClaim(c =>
-            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
-            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
-
-        if (isAdmin)
+        if (IsAdmin())
             return null;
 
         var report = await _reportRepo.GetByCidAsync(cid);
         if (report == null)
             return NotFound(new { error = "Document not found." });
 
-        var auth0UserId = User.FindFirst("sub")?.Value
-            ?? User.FindFirst("https://veracism.com/user_id")?.Value
-            ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
+        var auth0UserId = GetAuth0UserId();
         if (string.IsNullOrEmpty(auth0UserId))
             return Unauthorized(new { error = "Invalid token" });
 

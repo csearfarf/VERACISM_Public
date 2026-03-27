@@ -287,6 +287,7 @@ export class ApiKeysSettings implements OnInit {
 
     generatedKey = '';
     keyCopied = false;
+    private loadClientsRequestId = 0;
 
     ngOnInit() {
         this.fileService.getTenants().subscribe({
@@ -299,27 +300,31 @@ export class ApiKeysSettings implements OnInit {
     loadClients() {
         this.loading = true;
         const pageSize = 100;
+        const requestId = ++this.loadClientsRequestId;
 
         this.fileService.getApiClients(this.filterTenantId, 1, pageSize).pipe(
             expand((response: any) => {
                 const page: number = response?.page ?? 1;
                 const total: number = response?.total ?? 0;
-                const hasMore = page * pageSize < total;
-                return hasMore
+                const effectivePageSize: number = response?.pageSize ?? pageSize;
+                return page * effectivePageSize < total
                     ? this.fileService.getApiClients(this.filterTenantId, page + 1, pageSize)
                     : EMPTY;
             }),
             reduce((acc: any[], response: any) => {
-                const page = Array.isArray(response) ? response : (response?.data ?? []);
-                return [...acc, ...page];
+                const items = Array.isArray(response) ? response : (response?.data ?? []);
+                acc.push(...items);
+                return acc;
             }, [])
         ).subscribe({
             next: (allClients: any[]) => {
+                if (requestId !== this.loadClientsRequestId) return;
                 this.clients = allClients;
                 this.applyFilters();
                 this.loading = false;
             },
             error: () => {
+                if (requestId !== this.loadClientsRequestId) return;
                 this.clients = [];
                 this.filteredClients = [];
                 this.loading = false;

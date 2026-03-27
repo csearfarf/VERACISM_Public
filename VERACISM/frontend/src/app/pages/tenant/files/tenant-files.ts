@@ -81,6 +81,7 @@ export class TenantFiles implements OnInit, HasPendingUpload {
     onBeforeUnload(event: BeforeUnloadEvent): void {
         if (this.uploading) {
             event.preventDefault();
+            event.returnValue = '';
         }
     }
     uploadProgress: number = 0;
@@ -189,7 +190,7 @@ export class TenantFiles implements OnInit, HasPendingUpload {
                             // Check for server-side per-file rejection
                             if (fileResult.ok === false) {
                                 rejectedCount++;
-                                rejectedReasons.add(fileResult.reason || 'unknown');
+                                rejectedReasons.add(fileResult.reason || 'unknown error');
                                 const detail = fileResult.reason === 'unsupported_file_type'
                                     ? `${fileResult.file} could not be uploaded: unsupported file type. Allowed types: PDF, Word, Excel, PowerPoint, images, CSV, and plain text.`
                                     : `${fileResult.file} could not be uploaded: ${reasonLabel(fileResult.reason ?? '')}.`;

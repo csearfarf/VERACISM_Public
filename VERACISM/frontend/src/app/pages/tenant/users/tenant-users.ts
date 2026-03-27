@@ -294,13 +294,15 @@ export class TenantUsers implements OnInit {
             expand((response: any) => {
                 const page: number = response?.page ?? 1;
                 const total: number = response?.total ?? 0;
-                return page * pageSize < total
+                const effectivePageSize: number = response?.pageSize ?? pageSize;
+                return page * effectivePageSize < total
                     ? this.fileService.getApiClients(undefined, page + 1, pageSize)
                     : EMPTY;
             }),
             reduce((acc: any[], response: any) => {
-                const page = Array.isArray(response) ? response : (response?.data ?? []);
-                return [...acc, ...page];
+                const items = Array.isArray(response) ? response : (response?.data ?? []);
+                acc.push(...items);
+                return acc;
             }, [])
         );
 
