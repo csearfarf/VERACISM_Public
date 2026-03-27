@@ -193,20 +193,22 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
-        if (IsAdmin())
+        var auth0UserId = GetAuth0UserId();
+        if (string.IsNullOrEmpty(auth0UserId))
+            return Unauthorized(new { error = "Invalid token" });
+
+        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+        if (callerUser == null)
+            return Unauthorized(new { error = "User not recognized." });
+
+        if (IsAdminRole(callerUser.Role))
             return Ok(new { canVerify = true });
 
         var report = await _reportRepo.GetByCidAsync(cid);
         if (report == null)
             return Ok(new { canVerify = false, reason = "Report not found" });
 
-        var auth0UserId = GetAuth0UserId();
-        if (string.IsNullOrEmpty(auth0UserId))
-            return Unauthorized(new { error = "Invalid token" });
-
-        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
-        var canVerify  = callerUser?.TenantId == report.TenantId;
-
+        var canVerify = callerUser.TenantId == report.TenantId;
         return Ok(new { canVerify });
     }
 
@@ -227,14 +229,17 @@ public class VerifyController : ControllerBase
         var report = await _reportRepo.GetByCidAsync(cid);
 
         // ── Tenant isolation: non-admins may only verify their own reports ──
-        if (!IsAdmin() && report != null)
-        {
-            var auth0UserId = GetAuth0UserId();
-            if (string.IsNullOrEmpty(auth0UserId))
-                return Unauthorized(new { error = "Invalid token" });
+        var auth0UserId = GetAuth0UserId();
+        if (string.IsNullOrEmpty(auth0UserId))
+            return Unauthorized(new { error = "Invalid token" });
 
-            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
-            if (callerUser == null || callerUser.TenantId != report.TenantId)
+        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+        if (callerUser == null)
+            return Unauthorized(new { error = "User not recognized." });
+
+        if (!IsAdminRole(callerUser.Role) && report != null)
+        {
+            if (callerUser.TenantId != report.TenantId)
                 return Forbid();
         }
 
@@ -488,11 +493,8 @@ public class VerifyController : ControllerBase
         }
     }
 
-    /// <summary>Returns true if the current JWT carries an admin role claim.</summary>
-    private bool IsAdmin() =>
-        User.HasClaim(c =>
-            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
-            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+    /// <summary>Returns true if the DB role value represents an admin. Consistent with ReportsController.</summary>
+    private static bool IsAdminRole(string? role) => role == "1";
 
     /// <summary>
     /// Extracts the Auth0 user ID from the JWT, checking "sub",
@@ -509,13 +511,6 @@ public class VerifyController : ControllerBase
     /// </summary>
     private async Task<IActionResult?> EnforceTenantOwnershipAsync(string cid)
     {
-        if (IsAdmin())
-            return null;
-
-        var report = await _reportRepo.GetByCidAsync(cid);
-        if (report == null)
-            return NotFound(new { error = "Document not found." });
-
         var auth0UserId = GetAuth0UserId();
         if (string.IsNullOrEmpty(auth0UserId))
             return Unauthorized(new { error = "Invalid token" });
@@ -523,6 +518,13 @@ public class VerifyController : ControllerBase
         var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
         if (callerUser == null)
             return Unauthorized(new { error = "User not recognized." });
+
+        if (IsAdminRole(callerUser.Role))
+            return null;
+
+        var report = await _reportRepo.GetByCidAsync(cid);
+        if (report == null)
+            return NotFound(new { error = "Document not found." });
 
         if (callerUser.TenantId != report.TenantId)
             return StatusCode(403, new { error = "Access to this document is not permitted." });
