@@ -44,22 +44,27 @@ const ACCEPTED_EXTENSIONS = '.pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xl
                 <!-- Clickable / droppable zone -->
                 <div
                     class="flex-1 flex flex-col items-center justify-center p-8 border-2 border-dashed border-round transition-colors duration-150"
-                    [class.border-primary-400]="isDragging"
-                    [class.bg-primary-50]="isDragging"
-                    [class.border-surface-300]="!isDragging"
-                    [class.dark:border-surface-600]="!isDragging"
-                    style="min-height:220px; cursor:pointer"
+                    [class.border-primary-400]="isDragging && !uploading"
+                    [class.bg-primary-50]="isDragging && !uploading"
+                    [class.border-surface-300]="!isDragging || uploading"
+                    [class.dark:border-surface-600]="!isDragging || uploading"
+                    [class.opacity-50]="uploading"
+                    [style.cursor]="uploading ? 'not-allowed' : 'pointer'"
+                    [style.pointer-events]="uploading ? 'none' : 'auto'"
+                    style="min-height:220px"
                     (click)="fileInput.click()"
                     (dragover)="onDragOver($event)"
                     (dragleave)="onDragLeave($event)"
                     (drop)="onDrop($event)">
                     <i class="pi pi-cloud-upload text-6xl mb-4"
-                        [class.text-primary-400]="isDragging"
-                        [class.text-400]="!isDragging"></i>
+                        [class.text-primary-400]="isDragging && !uploading"
+                        [class.text-400]="!isDragging || uploading"></i>
                     <p class="text-xl mb-2 text-900 dark:text-surface-0 select-none">
-                        {{ isDragging ? 'Drop files here' : 'Drag and drop files here to upload' }}
+                        {{ uploading ? 'Upload in progress...' : (isDragging ? 'Drop files here' : 'Drag and drop files here to upload') }}
                     </p>
-                    <p class="text-600 dark:text-surface-400 select-none">or click to browse (max 5 MB per file)</p>
+                    <p class="text-600 dark:text-surface-400 select-none">
+                        {{ uploading ? 'Please wait until the current upload completes.' : 'or click to browse (max 5 MB per file)' }}
+                    </p>
                     <small class="text-500 dark:text-surface-500 mt-2 select-none">Accepted formats: PDF, Word, Excel, PowerPoint, images (JPG, PNG, GIF, WebP), CSV, plain text</small>
                 </div>
 

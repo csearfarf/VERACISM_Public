@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, HostListener, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { UploadConfigWidget } from './components/uploadconfigwidget';
 import { FileUploadWidget } from './components/fileuploadwidget';
@@ -10,6 +10,7 @@ import { HttpEventType } from '@angular/common/http';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { HasPendingUpload } from '../../../guards/pending-upload.guard';
 
 @Component({
     selector: 'app-tenant-files',
@@ -63,13 +64,25 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
         </div>
     `
 })
-export class TenantFiles implements OnInit {
+export class TenantFiles implements OnInit, HasPendingUpload {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
 
     files: any[] = [];
     uploading: boolean = false;
+
+    /** Satisfies the HasPendingUpload interface for the pendingUploadGuard. */
+    get uploadInProgress(): boolean {
+        return this.uploading;
+    }
+
+    @HostListener('window:beforeunload', ['$event'])
+    onBeforeUnload(event: BeforeUnloadEvent): void {
+        if (this.uploading) {
+            event.preventDefault();
+        }
+    }
     uploadProgress: number = 0;
     uploadStatus: string = 'Uploading files...';
 

@@ -4,6 +4,7 @@ import { TenantUsers } from './users/tenant-users';
 import { TenantFiles } from './files/tenant-files';
 import { TenantStudents } from './students/tenant-students';
 import { tenantOnlyGuard, filesAccessGuard, studentsAccessGuard } from '../../guards/auth0.guard';
+import { pendingUploadGuard } from '../../guards/pending-upload.guard';
 
 export default [
     {
@@ -18,7 +19,8 @@ export default [
     {
         path: 'files',
         component: TenantFiles,
-        canActivate: [filesAccessGuard]
+        canActivate: [filesAccessGuard],
+        canDeactivate: [pendingUploadGuard]
     },
     {
         path: 'files/:reportId',
