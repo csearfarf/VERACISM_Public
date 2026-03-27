@@ -27,7 +27,7 @@ public class ApiClientsController : ControllerBase
         _logger = logger;
     }
 
-    private async Task<(int tenantId, string actorUpn)?> ResolveTenantAsync(int? requestedTenantId = null)
+    private async Task<(int tenantId, string actorUpn, bool isAdmin)?> ResolveTenantAsync(int? requestedTenantId = null)
     {
         var isAdmin = User.HasClaim(c =>
             (c.Type == "https://veracism.com/role" && (c.Value == "admin" || c.Value == "admins")) ||
@@ -48,20 +48,20 @@ public class ApiClientsController : ControllerBase
         else
             return null;
 
-        return (tenantId, user.Email ?? auth0UserId);
+        return (tenantId, user.Email ?? auth0UserId, isAdmin);
     }
 
     /// <summary>Get all API clients for a tenant.</summary>
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] int? tenantId)
+    public async Task<IActionResult> GetAll([FromQuery] int? tenantId, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         try
         {
             var ctx = await ResolveTenantAsync(tenantId);
             if (ctx == null) return Unauthorized(new { error = "Invalid token or user not found" });
 
-            var clients = await _apiClientRepo.GetByTenantAsync(ctx.Value.tenantId);
-            return Ok(clients);
+            var (clients, total) = await _apiClientRepo.GetByTenantAsync(ctx.Value.tenantId, page, pageSize);
+            return Ok(new { data = clients, total, page, pageSize });
         }
         catch (Exception ex)
         {
@@ -107,6 +107,9 @@ public class ApiClientsController : ControllerBase
 
             var ctx = await ResolveTenantAsync(client.TenantId);
             if (ctx == null) return Unauthorized(new { error = "Invalid token or user not found" });
+
+            if (!ctx.Value.isAdmin && client.TenantId != ctx.Value.tenantId)
+                return StatusCode(403, new { error = "Access to this resource is not permitted." });
 
             return Ok(client);
         }
@@ -171,6 +174,9 @@ public class ApiClientsController : ControllerBase
             var ctx = await ResolveTenantAsync(existing.TenantId);
             if (ctx == null) return Unauthorized(new { error = "Invalid token or user not found" });
 
+            if (!ctx.Value.isAdmin && existing.TenantId != ctx.Value.tenantId)
+                return StatusCode(403, new { error = "Access to this resource is not permitted." });
+
             var updated = await _apiClientRepo.UpdateAsync(id, ctx.Value.tenantId, request);
             if (updated == null) return NotFound(new { error = "API client not found" });
 
@@ -205,6 +211,9 @@ public class ApiClientsController : ControllerBase
             var ctx = await ResolveTenantAsync(existing.TenantId);
             if (ctx == null) return Unauthorized(new { error = "Invalid token or user not found" });
 
+            if (!ctx.Value.isAdmin && existing.TenantId != ctx.Value.tenantId)
+                return StatusCode(403, new { error = "Access to this resource is not permitted." });
+
             var ok = await _apiClientRepo.SetStatusAsync(id, ctx.Value.tenantId, isActive);
             if (!ok) return NotFound(new { error = "API client not found" });
 
@@ -237,6 +246,9 @@ public class ApiClientsController : ControllerBase
 
             var ctx = await ResolveTenantAsync(existing.TenantId);
             if (ctx == null) return Unauthorized(new { error = "Invalid token or user not found" });
+
+            if (!ctx.Value.isAdmin && existing.TenantId != ctx.Value.tenantId)
+                return StatusCode(403, new { error = "Access to this resource is not permitted." });
 
             var ok = await _apiClientRepo.DeleteAsync(id, ctx.Value.tenantId);
             if (!ok) return NotFound(new { error = "API client not found" });

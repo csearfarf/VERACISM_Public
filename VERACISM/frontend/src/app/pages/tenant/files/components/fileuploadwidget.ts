@@ -5,11 +5,14 @@ import { ProgressBarModule } from 'primeng/progressbar';
 import { InputTextModule } from 'primeng/inputtext';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
+import { MessageModule } from 'primeng/message';
+
+const ACCEPTED_EXTENSIONS = '.pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.txt,.csv';
 
 @Component({
     selector: 'app-file-upload-widget',
     standalone: true,
-    imports: [CommonModule, FormsModule, ProgressBarModule, InputTextModule, ButtonModule, DialogModule],
+    imports: [CommonModule, FormsModule, ProgressBarModule, InputTextModule, ButtonModule, DialogModule, MessageModule],
     template: `
         <div class="h-full flex flex-col">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round flex-1 flex flex-col">
@@ -20,7 +23,7 @@ import { DialogModule } from 'primeng/dialog';
                     #fileInput
                     type="file"
                     multiple
-                    accept=".pdf,.doc,.docx,image/*"
+                    [accept]="acceptedExtensions"
                     style="display:none"
                     (change)="onNativeFileChange($event)" />
 
@@ -31,6 +34,11 @@ import { DialogModule } from 'primeng/dialog';
                         <span class="text-sm text-blue-700 dark:text-blue-200 font-medium">Uploading new version of: <strong>{{ documentLabel || 'document #' + parentReportId }}</strong></span>
                         <button pButton icon="pi pi-times" class="p-button-text p-button-sm p-button-rounded ml-auto" pTooltip="Cancel new version mode" (click)="clearVersionMode()"></button>
                     </div>
+                }
+
+                <!-- Rejected files messages -->
+                @for (msg of rejectedFileMessages; track msg) {
+                    <p-message severity="error" class="mb-2" [text]="msg" />
                 }
 
                 <!-- Clickable / droppable zone -->
@@ -52,6 +60,7 @@ import { DialogModule } from 'primeng/dialog';
                         {{ isDragging ? 'Drop files here' : 'Drag and drop files here to upload' }}
                     </p>
                     <p class="text-600 dark:text-surface-400 select-none">or click to browse (max 5 MB per file)</p>
+                    <small class="text-500 dark:text-surface-500 mt-2 select-none">Accepted formats: PDF, Word, Excel, PowerPoint, images (JPG, PNG, GIF, WebP), CSV, plain text</small>
                 </div>
 
                 @if (uploading) {
@@ -102,6 +111,14 @@ import { DialogModule } from 'primeng/dialog';
 export class FileUploadWidget {
     private readonly maxSize = 5_242_880;
 
+    private readonly allowedExtensions = new Set([
+        '.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp',
+        '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+        '.odt', '.ods', '.odp', '.txt', '.csv'
+    ]);
+
+    readonly acceptedExtensions = ACCEPTED_EXTENSIONS;
+
     @Input() uploading = false;
     @Input() uploadProgress = 0;
     @Input() uploadStatus = 'Uploading files...';
@@ -114,6 +131,7 @@ export class FileUploadWidget {
     showStudentDialog = false;
     selectedFiles: File[] = [];
     studentNumber = '';
+    rejectedFileMessages: string[] = [];
 
     onNativeFileChange(event: Event) {
         const input = event.target as HTMLInputElement;
@@ -145,10 +163,46 @@ export class FileUploadWidget {
         }
     }
 
+    private getFileExtension(filename: string): string {
+        const lastDot = filename.lastIndexOf('.');
+        return lastDot !== -1 ? filename.substring(lastDot).toLowerCase() : '';
+    }
+
+    private isAllowedFileType(filename: string): boolean {
+        return this.allowedExtensions.has(this.getFileExtension(filename));
+    }
+
     private openDialog(files: File[]) {
-        const valid = files.filter(f => f.size <= this.maxSize);
-        if (!valid.length) return;
-        this.selectedFiles = valid;
+        this.rejectedFileMessages = [];
+
+        const sizeValid = files.filter(f => f.size <= this.maxSize);
+        const tooLarge = files.filter(f => f.size > this.maxSize);
+
+        const typeValid: File[] = [];
+        const typeRejected: File[] = [];
+
+        for (const f of sizeValid) {
+            if (this.isAllowedFileType(f.name)) {
+                typeValid.push(f);
+            } else {
+                typeRejected.push(f);
+            }
+        }
+
+        // Build rejection messages
+        for (const f of tooLarge) {
+            this.rejectedFileMessages.push(
+                `${f.name} could not be uploaded: file exceeds the 5 MB size limit.`
+            );
+        }
+        for (const f of typeRejected) {
+            this.rejectedFileMessages.push(
+                `${f.name} could not be uploaded: unsupported file type. Allowed types: PDF, Word, Excel, PowerPoint, images, CSV, and plain text.`
+            );
+        }
+
+        if (!typeValid.length) return;
+        this.selectedFiles = typeValid;
         this.studentNumber = '';
         this.showStudentDialog = true;
     }

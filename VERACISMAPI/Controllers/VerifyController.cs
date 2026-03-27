@@ -52,6 +52,9 @@ public class VerifyController : ControllerBase
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
 
+        var guard = await EnforceTenantOwnershipAsync(cid);
+        if (guard != null) return guard;
+
         try
         {
             _logger.LogInformation("Viewing encrypted file: CID={Cid}, Filename={Filename}", LogSanitizer.Sanitize(cid), LogSanitizer.Sanitize(filename));
@@ -107,6 +110,9 @@ public class VerifyController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(cid))
             return BadRequest(new { error = "CID is required" });
+
+        var guard = await EnforceTenantOwnershipAsync(cid);
+        if (guard != null) return guard;
 
         try
         {
@@ -493,5 +499,39 @@ public class VerifyController : ControllerBase
         {
             _logger.LogError(ex, "Failed to record verification for CID={Cid} — file will still be served", LogSanitizer.Sanitize(cid));
         }
+    }
+
+    /// <summary>
+    /// Enforces tenant ownership for a given CID. Admins are allowed through unconditionally.
+    /// Returns null if access is permitted, or an IActionResult to short-circuit the request.
+    /// </summary>
+    private async Task<IActionResult?> EnforceTenantOwnershipAsync(string cid)
+    {
+        var isAdmin = User.HasClaim(c =>
+            (c.Type == "https://veracism.com/role"  && (c.Value == "admin" || c.Value == "admins")) ||
+            (c.Type == "https://veracism.com/roles" && (c.Value == "admin" || c.Value == "admins")));
+
+        if (isAdmin)
+            return null;
+
+        var report = await _reportRepo.GetByCidAsync(cid);
+        if (report == null)
+            return NotFound(new { error = "Document not found." });
+
+        var auth0UserId = User.FindFirst("sub")?.Value
+            ?? User.FindFirst("https://veracism.com/user_id")?.Value
+            ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(auth0UserId))
+            return Unauthorized(new { error = "Invalid token" });
+
+        var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+        if (callerUser == null)
+            return Unauthorized(new { error = "User not recognized." });
+
+        if (callerUser.TenantId != report.TenantId)
+            return StatusCode(403, new { error = "Access to this document is not permitted." });
+
+        return null;
     }
 }

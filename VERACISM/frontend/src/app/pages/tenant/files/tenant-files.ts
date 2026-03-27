@@ -158,8 +158,28 @@ export class TenantFiles implements OnInit {
 
                     const result = event.body;
                     if (result && result.results) {
+                        let successCount = 0;
+                        let rejectedCount = 0;
+
                         // Show toast for each scanned file
                         result.results.forEach(fileResult => {
+                            // Check for server-side per-file rejection
+                            if (fileResult.ok === false) {
+                                rejectedCount++;
+                                const detail = fileResult.reason === 'unsupported_file_type'
+                                    ? `${fileResult.file} could not be uploaded: unsupported file type. Allowed types: PDF, Word, Excel, PowerPoint, images, CSV, and plain text.`
+                                    : `${fileResult.file} could not be uploaded: ${fileResult.reason || 'unknown error'}.`;
+                                this.messageService.add({
+                                    severity: 'error',
+                                    summary: 'File Rejected',
+                                    detail,
+                                    life: 6000
+                                });
+                                return;
+                            }
+
+                            successCount++;
+
                             // A file is unsafe if any engine flagged it, regardless of threatLevel label
                             const isUnsafe =
                                 fileResult.clamav?.infected === true ||
@@ -179,12 +199,29 @@ export class TenantFiles implements OnInit {
                             this.messageService.add({
                                 severity,
                                 summary: `${fileResult.file} - ${effectiveThreat}`,
-                                detail: fileResult.lighthouse.uploaded ?
+                                detail: fileResult.lighthouse?.uploaded ?
                                     `Scan complete. Stored in Lighthouse: ${fileResult.lighthouse.cid}` :
                                     `Scan complete. File not stored due to threat level.`,
                                 life: 5000
                             });
                         });
+
+                        // Show summary when there is a mix of successes and rejections
+                        if (rejectedCount > 0 && successCount > 0) {
+                            this.messageService.add({
+                                severity: 'warn',
+                                summary: 'Upload Summary',
+                                detail: `${successCount} file(s) were uploaded successfully. ${rejectedCount} file(s) were rejected due to unsupported file type.`,
+                                life: 6000
+                            });
+                        } else if (rejectedCount > 0 && successCount === 0) {
+                            this.messageService.add({
+                                severity: 'error',
+                                summary: 'All Files Rejected',
+                                detail: `${rejectedCount} file(s) were rejected due to unsupported file type. No files were uploaded.`,
+                                life: 6000
+                            });
+                        }
                     }
 
                     // Reload file list and clear version mode

@@ -967,7 +967,7 @@ public class UsersController : ControllerBase
       // Update matching ApiClient for this tenant
       if (request.Scopes != null || request.DisplayName != null)
       {
-        var clients = await _apiClientRepo.GetByTenantAsync(tenantId);
+        var (clients, _) = await _apiClientRepo.GetByTenantAsync(tenantId, pageSize: 100);
         var linkedClient = clients.FirstOrDefault(c => c.Name == oldDisplayName);
         if (linkedClient != null)
         {
@@ -1013,7 +1013,7 @@ public class UsersController : ControllerBase
         return NotFound(new { error = "User not found" });
 
       // Delete related ApiClient records (match by display name within tenant)
-      var clients = await _apiClientRepo.GetByTenantAsync(tenantId);
+      var (clients, _) = await _apiClientRepo.GetByTenantAsync(tenantId, pageSize: 100);
       var linkedClients = clients.Where(c => c.Name == user.DisplayName).ToList();
       foreach (var client in linkedClients)
         await _apiClientRepo.DeleteAsync(client.ClientId, tenantId);

@@ -111,6 +111,10 @@ public class ReportsController : ControllerBase
                 : null;
             var isAdminForUser = callerForAdmin?.Role == "1";
 
+            if (callerForAdmin == null) return Unauthorized();
+            if (!isAdminForUser && callerForAdmin.TenantId != user.TenantId)
+                return StatusCode(403, new { error = "Access to this user's reports is not permitted." });
+
             var result = await _reportRepo.GetReportsByCreatedByAsync(userId, page, pageSize, latestOnly: true, includeDeleted: isAdminForUser);
 
             return Ok(new
@@ -218,6 +222,16 @@ public class ReportsController : ControllerBase
             {
                 return NotFound(new { error = "Report not found" });
             }
+
+            // Tenant isolation
+            var auth0UserId = User.FindFirst("sub")?.Value
+                ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+            if (callerUser == null) return Unauthorized();
+            var isAdmin = callerUser.Role == "1";
+            if (!isAdmin && callerUser.TenantId != report.TenantId)
+                return StatusCode(403, new { error = "Access to this report is not permitted." });
 
             return Ok(report);
         }
@@ -337,6 +351,16 @@ public class ReportsController : ControllerBase
             var versions = await _reportRepo.GetVersionHistoryAsync(reportId);
             if (versions.Count == 0)
                 return NotFound(new { error = "Report not found" });
+
+            // Tenant isolation
+            var auth0UserId = User.FindFirst("sub")?.Value
+                ?? User.FindFirst("https://veracism.com/user_id")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var callerUser = await _userRepo.GetByAuth0UserIdAsync(auth0UserId);
+            if (callerUser == null) return Unauthorized();
+            var isAdmin = callerUser.Role == "1";
+            if (!isAdmin && callerUser.TenantId != versions[0].TenantId)
+                return StatusCode(403, new { error = "Access to this report is not permitted." });
 
             var latest = versions.OrderByDescending(v => v.VersionNumber).First();
             return Ok(latest);

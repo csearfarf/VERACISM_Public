@@ -230,6 +230,13 @@ public class V1Controller : ControllerBase
         {
             foreach (var f in files)
             {
+                var (isAllowed, rejectionReason) = FileValidationHelper.ValidateFileType(f.FileName);
+                if (!isAllowed)
+                {
+                    results.Add(new { file = f.FileName, ok = false, reason = rejectionReason });
+                    continue;
+                }
+
                 if (f.Length == 0 || f.Length > _clamConfig.MaxFileBytes)
                 {
                     results.Add(new { file = f.FileName, ok = false, reason = "invalid_size" });

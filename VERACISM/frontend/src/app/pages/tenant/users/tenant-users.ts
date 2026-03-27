@@ -289,9 +289,10 @@ export class TenantUsers implements OnInit {
         this.loading = true;
         forkJoin({
             users: this.fileService.getTenantUsers(true),
-            clients: this.fileService.getApiClients()
+            clientsResponse: this.fileService.getApiClients()
         }).subscribe({
-            next: ({ users, clients }) => {
+            next: ({ users, clientsResponse }) => {
+                const clients = clientsResponse.data;
                 this.users = users.map((u: any) => {
                     const client = (clients as any[]).find((c: any) => c.name === u.displayName);
                     const scopes: string[] = client?.scopeJson
