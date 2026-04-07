@@ -15,6 +15,7 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.15.0" />
     <PackageReference Include="txaopc.itext.kernel" Version="7.2.3" />
+    <PackageReference Include="txaopc.itext.layout" Version="7.2.3" />
   </ItemGroup>
 
 </Project>
