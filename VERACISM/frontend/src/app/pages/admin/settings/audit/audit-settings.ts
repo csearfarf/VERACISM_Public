@@ -250,18 +250,16 @@ export class AuditSettings implements OnInit {
             5000 // Export up to 5000 records
         ).subscribe({
             next: (blob) => {
-                const url = window.URL.createObjectURL(blob);
+                const pdfBlob = new Blob([blob], { type: 'application/pdf' });
+                const url = window.URL.createObjectURL(pdfBlob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `audit-logs-${new Date().toISOString().split('T')[0]}.html`;
+                a.download = `audit-logs-${new Date().toISOString().split('T')[0]}.pdf`;
                 document.body.appendChild(a);
                 a.click();
                 document.body.removeChild(a);
                 window.URL.revokeObjectURL(url);
                 this.exporting = null;
-
-                // Open the HTML file in a new tab so user can print to PDF
-                window.open(url, '_blank');
             },
             error: (err) => {
                 console.error('Export PDF failed:', err);

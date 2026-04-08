@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -13,15 +15,27 @@ public class DashboardController : ControllerBase
     private readonly DatabaseConfig _dbConfig;
     private readonly IUserRepository _userRepo;
     private readonly ILogger<DashboardController> _logger;
+    private readonly ClamConfig _clamConfig;
+    private readonly LighthouseConfig _lighthouseConfig;
+    private readonly IConfiguration _configuration;
+    private readonly IHttpClientFactory _httpClientFactory;
 
     public DashboardController(
         DatabaseConfig dbConfig,
         IUserRepository userRepo,
-        ILogger<DashboardController> logger)
+        ILogger<DashboardController> logger,
+        ClamConfig clamConfig,
+        LighthouseConfig lighthouseConfig,
+        IConfiguration configuration,
+        IHttpClientFactory httpClientFactory)
     {
         _dbConfig = dbConfig;
         _userRepo = userRepo;
         _logger = logger;
+        _clamConfig = clamConfig;
+        _lighthouseConfig = lighthouseConfig;
+        _configuration = configuration;
+        _httpClientFactory = httpClientFactory;
     }
 
     /// <summary>Admin dashboard statistics across all (or one) tenant.</summary>
@@ -106,6 +120,11 @@ public class DashboardController : ControllerBase
         // Storage status (tenant only)
         object? storageStatus = isAdmin ? null : await GetStorageStatusAsync(connection, tenantId);
 
+        // Service health (admin only) — run all checks in parallel
+        object? serviceHealth = null;
+        if (isAdmin)
+            serviceHealth = await GetServiceHealthAsync();
+
         return new
         {
             totalDocuments,
@@ -115,7 +134,8 @@ public class DashboardController : ControllerBase
             threatBreakdown,
             uploadTrends,
             recentReports,
-            storageStatus
+            storageStatus,
+            serviceHealth
         };
     }
 
@@ -273,5 +293,130 @@ public class DashboardController : ControllerBase
             };
         }
         return new { pinned = 0, pending = 0, failed = 0 };
+    }
+
+    private async Task<object> GetServiceHealthAsync()
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+
+        var clamTask = CheckClamAvHealthAsync(timeout);
+        var yaraTask = CheckYaraHealthAsync(timeout);
+        var lighthouseTask = CheckLighthouseHealthAsync(timeout);
+        var databaseTask = CheckDatabaseHealthAsync(timeout);
+
+        await Task.WhenAll(clamTask, yaraTask, lighthouseTask, databaseTask);
+
+        return new
+        {
+            clamav = await clamTask,
+            yara = await yaraTask,
+            lighthouse = await lighthouseTask,
+            database = await databaseTask
+        };
+    }
+
+    private async Task<object> CheckClamAvHealthAsync(TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            var ok = await ClamClient.PingAsync(_clamConfig, cts.Token);
+            sw.Stop();
+            return new { name = "ClamAV", status = ok ? "healthy" : "unreachable", latencyMs = sw.ElapsedMilliseconds };
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            _logger.LogDebug(ex, "ClamAV health check failed ({Host}:{Port})", _clamConfig.Host, _clamConfig.Port);
+            return new { name = "ClamAV", status = "unreachable", latencyMs = sw.ElapsedMilliseconds };
+        }
+    }
+
+    private async Task<object> CheckYaraHealthAsync(TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            var yaraExePath = _configuration["Yara:ExePath"] ?? "";
+            if (!System.IO.File.Exists(yaraExePath))
+            {
+                sw.Stop();
+                return new { name = "YARA", status = "unreachable", latencyMs = sw.ElapsedMilliseconds };
+            }
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = yaraExePath,
+                Arguments = "--version",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var p = new Process { StartInfo = psi };
+            p.Start();
+            using var cts = new CancellationTokenSource(timeout);
+            await p.WaitForExitAsync(cts.Token);
+            var output = await p.StandardOutput.ReadToEndAsync(cts.Token);
+            sw.Stop();
+            return new
+            {
+                name = "YARA",
+                status = string.IsNullOrWhiteSpace(output) ? "unreachable" : "healthy",
+                latencyMs = sw.ElapsedMilliseconds
+            };
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            _logger.LogDebug(ex, "YARA health check failed");
+            return new { name = "YARA", status = "unreachable", latencyMs = sw.ElapsedMilliseconds };
+        }
+    }
+
+    private async Task<object> CheckLighthouseHealthAsync(TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            var client = _httpClientFactory.CreateClient();
+            client.Timeout = timeout;
+            var response = await client.GetAsync($"{_lighthouseConfig.ServiceUrl}/health", cts.Token);
+            sw.Stop();
+
+            if (response.IsSuccessStatusCode)
+                return new { name = "Lighthouse", status = "healthy", latencyMs = sw.ElapsedMilliseconds };
+
+            return new { name = "Lighthouse", status = "degraded", latencyMs = sw.ElapsedMilliseconds };
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            _logger.LogDebug(ex, "Lighthouse health check failed ({ServiceUrl})", _lighthouseConfig.ServiceUrl);
+            return new { name = "Lighthouse", status = "unreachable", latencyMs = sw.ElapsedMilliseconds };
+        }
+    }
+
+    private async Task<object> CheckDatabaseHealthAsync(TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var cts = new CancellationTokenSource(timeout);
+            using var connection = new SqlConnection(_dbConfig.ConnectionString);
+            await connection.OpenAsync(cts.Token);
+            using var cmd = new SqlCommand("SELECT 1", connection);
+            await cmd.ExecuteScalarAsync(cts.Token);
+            sw.Stop();
+            return new { name = "Database", status = "healthy", latencyMs = sw.ElapsedMilliseconds };
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            _logger.LogDebug(ex, "Database health check failed");
+            return new { name = "Database", status = "unreachable", latencyMs = sw.ElapsedMilliseconds };
+        }
     }
 }

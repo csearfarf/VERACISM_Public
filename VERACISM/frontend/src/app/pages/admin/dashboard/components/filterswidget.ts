@@ -68,7 +68,7 @@ export class AdminFiltersWidget implements OnInit {
 
     applyFilters() {
         const filters: DashboardFilters = {};
-        if (this.dateRange?.length === 2) {
+        if (this.dateRange?.length === 2 && this.dateRange[0] && this.dateRange[1]) {
             filters.from = this.dateRange[0].toISOString().split('T')[0];
             filters.to = this.dateRange[1].toISOString().split('T')[0];
         }

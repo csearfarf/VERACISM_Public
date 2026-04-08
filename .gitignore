@@ -65,3 +65,20 @@ lighthouse-encryption-service/uploads/
 **/*.bak
 **/*.swp
 ~$*
+
+# ─── Integration tests ──────────────────────────────────────────
+tests/
+tests/**
+scripts/
+scripts/**
+# Integration test outputs
+tests/results/*.xml
+tests/results/*.html
+tests/results/*.json
+
+# Explicitly excluded — do not push
+scripts/run-integration-tests.ps1
+tests/postman/Veracism-v1-collection.json
+tests/postman/*.json
+
+*.ps1

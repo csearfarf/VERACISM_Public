@@ -3,6 +3,13 @@ using Microsoft.AspNetCore.Mvc;
 using VERACISMAPI.Services;
 using System.Text;
 using System.Globalization;
+using iText.Kernel.Pdf;
+using iText.Layout;
+using iText.Layout.Element;
+using iText.Layout.Properties;
+using iText.Kernel.Colors;
+using iText.Kernel.Font;
+using iText.IO.Font.Constants;
 
 namespace VERACISMAPI.Controllers;
 
@@ -102,45 +109,81 @@ public class AuditController : ControllerBase
 
             var events = await _auditRepo.GetByTenantAsync(tenantId, actor, action, page, pageSize);
 
-            // Generate simple HTML for PDF conversion
-            var html = new StringBuilder();
-            html.AppendLine("<!DOCTYPE html><html><head>");
-            html.AppendLine("<meta charset='utf-8'>");
-            html.AppendLine("<style>");
-            html.AppendLine("body { font-family: Arial, sans-serif; font-size: 10px; }");
-            html.AppendLine("h1 { font-size: 18px; margin-bottom: 10px; }");
-            html.AppendLine("table { width: 100%; border-collapse: collapse; margin-top: 10px; }");
-            html.AppendLine("th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }");
-            html.AppendLine("th { background-color: #f2f2f2; font-weight: bold; }");
-            html.AppendLine("tr:nth-child(even) { background-color: #f9f9f9; }");
-            html.AppendLine(".meta { font-size: 9px; color: #666; margin-bottom: 15px; }");
-            html.AppendLine("</style>");
-            html.AppendLine("</head><body>");
-            html.AppendLine("<h1>VERACISM Audit Log Report</h1>");
-            html.AppendLine($"<div class='meta'>Generated: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC | Records: {events.Count}</div>");
-            html.AppendLine("<table>");
-            html.AppendLine("<tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Entity Type</th><th>Entity ID</th><th>Tenant ID</th></tr>");
-
-            foreach (var evt in events)
+            using var ms = new MemoryStream();
+            using (var writer = new PdfWriter(ms))
+            using (var pdfDoc = new PdfDocument(writer))
+            using (var document = new Document(pdfDoc, iText.Kernel.Geom.PageSize.A4.Rotate()))
             {
-                html.AppendLine($"<tr>");
-                html.AppendLine($"<td>{evt.OccurredAt:yyyy-MM-dd HH:mm:ss}</td>");
-                html.AppendLine($"<td>{System.Net.WebUtility.HtmlEncode(evt.ActorUpn ?? "")}<br/><small>{System.Net.WebUtility.HtmlEncode(evt.ActorClient ?? "")}</small></td>");
-                html.AppendLine($"<td>{System.Net.WebUtility.HtmlEncode(evt.Action ?? "")}</td>");
-                html.AppendLine($"<td>{System.Net.WebUtility.HtmlEncode(evt.EntityType ?? "")}</td>");
-                html.AppendLine($"<td>{evt.EntityId}</td>");
-                html.AppendLine($"<td>{evt.TenantId}</td>");
-                html.AppendLine($"</tr>");
+                document.SetMargins(30, 30, 30, 30);
+
+                var boldFont = PdfFontFactory.CreateFont(StandardFonts.HELVETICA_BOLD);
+                var normalFont = PdfFontFactory.CreateFont(StandardFonts.HELVETICA);
+
+                // Title
+                document.Add(new Paragraph("VERACISM Audit Log Report")
+                    .SetFont(boldFont)
+                    .SetFontSize(16)
+                    .SetMarginBottom(4));
+
+                // Metadata line
+                document.Add(new Paragraph($"Generated: {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC  |  Records: {events.Count}")
+                    .SetFont(normalFont)
+                    .SetFontSize(8)
+                    .SetFontColor(ColorConstants.GRAY)
+                    .SetMarginBottom(12));
+
+                // Table
+                var table = new Table(UnitValue.CreatePercentArray(new float[] { 15, 20, 15, 15, 10, 10 }))
+                    .UseAllAvailableWidth();
+
+                // Header row
+                var headerBg = new DeviceRgb(41, 50, 65); // dark blue-grey
+                string[] headers = { "Timestamp", "Actor", "Action", "Entity Type", "Entity ID", "Tenant ID" };
+                foreach (var h in headers)
+                {
+                    table.AddHeaderCell(new Cell()
+                        .Add(new Paragraph(h).SetFont(boldFont).SetFontSize(8).SetFontColor(ColorConstants.WHITE))
+                        .SetBackgroundColor(headerBg)
+                        .SetPadding(5));
+                }
+
+                // Data rows
+                var altBg = new DeviceRgb(245, 245, 245);
+                int rowIndex = 0;
+                foreach (var evt in events)
+                {
+                    var bg = rowIndex % 2 == 1 ? altBg : null;
+
+                    void AddCell(string text)
+                    {
+                        var cell = new Cell()
+                            .Add(new Paragraph(text ?? "").SetFont(normalFont).SetFontSize(7))
+                            .SetPadding(4);
+                        if (bg != null) cell.SetBackgroundColor(bg);
+                        table.AddCell(cell);
+                    }
+
+                    AddCell(evt.OccurredAt.ToString("yyyy-MM-dd HH:mm:ss"));
+                    // Actor cell: UPN + optional client on second line
+                    var actorText = evt.ActorUpn ?? "";
+                    if (!string.IsNullOrEmpty(evt.ActorClient))
+                        actorText += $"\n{evt.ActorClient}";
+                    AddCell(actorText);
+                    AddCell(evt.Action ?? "");
+                    AddCell(evt.EntityType ?? "");
+                    AddCell(evt.EntityId.ToString());
+                    AddCell(evt.TenantId.ToString());
+
+                    rowIndex++;
+                }
+
+                document.Add(table);
             }
 
-            html.AppendLine("</table>");
-            html.AppendLine("</body></html>");
+            var pdfBytes = ms.ToArray();
+            var fileName = $"audit-logs-{DateTime.UtcNow:yyyyMMdd-HHmmss}.pdf";
 
-            var bytes = Encoding.UTF8.GetBytes(html.ToString());
-            var fileName = $"audit-logs-{DateTime.UtcNow:yyyyMMdd-HHmmss}.html";
-
-            // Return as HTML (browser can print to PDF or we can use a PDF library)
-            return File(bytes, "text/html", fileName);
+            return File(pdfBytes, "application/pdf", fileName);
         }
         catch (Exception ex)
         {
