@@ -268,6 +268,7 @@ app.get("/health", (req, res) => {
   res.json({
     status: "ok",
     service: "lighthouse-encryption-service",
+    uptime: process.uptime(),
     cacheStatus: {
       jwtCached: cachedJWT.value !== null && Date.now() < cachedJWT.expiresAt,
     }

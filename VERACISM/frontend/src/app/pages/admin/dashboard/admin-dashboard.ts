@@ -4,6 +4,7 @@ import { AdminStatsWidget } from './components/statswidget';
 import { AdminUploadTrendsWidget } from './components/uploadtrendswidget';
 import { AdminScanOutcomesWidget } from './components/scanoutcomeswidget';
 import { AdminTopTenantsWidget } from './components/toptenantswidget';
+import { AdminServiceHealthWidget } from './components/servicehealthwidget';
 import { FileService } from '../../../services/file.service';
 
 @Component({
@@ -14,7 +15,8 @@ import { FileService } from '../../../services/file.service';
         AdminStatsWidget,
         AdminUploadTrendsWidget,
         AdminScanOutcomesWidget,
-        AdminTopTenantsWidget
+        AdminTopTenantsWidget,
+        AdminServiceHealthWidget
     ],
     template: `
         <div class="grid grid-cols-12 gap-8 p-4">
@@ -25,6 +27,10 @@ import { FileService } from '../../../services/file.service';
 
             <app-admin-filters-widget class="contents" (filtersApplied)="loadStats($event)" />
             <app-admin-stats-widget class="contents" [stats]="stats" />
+
+            <div class="col-span-12">
+                <app-admin-service-health-widget [serviceHealth]="serviceHealth" />
+            </div>
 
             <div class="col-span-12 xl:col-span-8">
                 <app-admin-upload-trends-widget [uploadTrends]="uploadTrends" />
@@ -46,6 +52,7 @@ export class AdminDashboard implements OnInit {
     uploadTrends: any[] = [];
     threatBreakdown: any = null;
     recentReports: any[] = [];
+    serviceHealth: any = null;
 
     ngOnInit() {
         this.loadStats({});
@@ -58,6 +65,7 @@ export class AdminDashboard implements OnInit {
                 this.uploadTrends = data.uploadTrends ?? [];
                 this.threatBreakdown = data.threatBreakdown ?? null;
                 this.recentReports = data.recentReports ?? [];
+                this.serviceHealth = data.serviceHealth ?? null;
             },
             error: () => {
                 // Backend endpoint not yet implemented — widgets fall back to hardcoded data
@@ -65,6 +73,7 @@ export class AdminDashboard implements OnInit {
                 this.uploadTrends = [];
                 this.threatBreakdown = null;
                 this.recentReports = [];
+                this.serviceHealth = null;
             }
         });
     }
