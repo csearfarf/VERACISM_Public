@@ -88,12 +88,13 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             console.error('🔍 Token error type:', tokenError.error || tokenError.name);
             console.error('🔍 Token error message:', tokenError.message || tokenError.error_description);
 
-            // Only logout for auth-specific errors
+            // Redirect to login for auth-specific errors — do NOT clear localStorage
+            // (clearing storage before re-login prevents the SDK from saving new tokens)
             if (tokenError.error === 'login_required' ||
                 tokenError.error === 'consent_required' ||
                 tokenError.error === 'interaction_required') {
-                console.log('🔓 Auth error - user needs to re-authenticate');
-                authService.clearSessionAndLogout();
+                console.log('🔓 Auth error - redirecting to login');
+                authService.login();
             }
 
             return throwError(() => new Error('Failed to acquire access token'));
