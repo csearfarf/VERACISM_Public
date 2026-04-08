@@ -47,8 +47,7 @@ export class TokenRefreshService {
             authorizationParams: {
                 audience: 'https://api.ismanila.org/veracism',
                 scope: 'openid profile email offline_access'
-            },
-            cacheMode: 'off' // Force check with Auth0
+            }
         }).pipe(
             tap(token => {
                 const decoded = this.decodeToken(token);
@@ -90,8 +89,7 @@ export class TokenRefreshService {
             authorizationParams: {
                 audience: 'https://api.ismanila.org/veracism',
                 scope: 'openid profile email offline_access'
-            },
-            cacheMode: 'off' // Bypass cache to force refresh
+            }
         }).pipe(
             tap(token => {
                 console.log('✅ Token refreshed successfully');

@@ -265,13 +265,6 @@ export class Auth0AuthService {
             }),
             catchError(error => {
                 console.error('❌ Error getting access token:', error);
-
-                // If token request fails, try to login again
-                if (error.error === 'login_required' || error.error === 'consent_required') {
-                    console.warn('🔄 Login required - redirecting to Auth0...');
-                    this.loginWithGoogle();
-                }
-
                 return throwError(() => error);
             })
         );

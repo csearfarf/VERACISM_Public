@@ -25,8 +25,10 @@ export class AppComponent implements OnInit {
             console.log('🔐 Authentication state:', isAuth ? 'Authenticated' : 'Not authenticated');
 
             if (isAuth) {
-                // Show token expiration info
-                this.tokenRefreshService.getTokenExpirationInfo().subscribe();
+                this.tokenRefreshService.getTokenExpirationInfo().subscribe({
+                    next: () => {},
+                    error: (err: any) => console.warn('Token info unavailable:', err?.message)
+                });
             }
         });
     }
