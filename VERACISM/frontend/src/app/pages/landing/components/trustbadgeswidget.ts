@@ -6,7 +6,7 @@ import { CommonModule } from '@angular/common';
     standalone: true,
     imports: [CommonModule],
     template: `
-        <div class="py-20 px-6 lg:px-24 bg-surface-50 dark:bg-surface-900">
+        <div id="tour-security" class="py-20 px-6 lg:px-24 bg-surface-50 dark:bg-surface-900">
             <div class="max-w-screen-xl mx-auto">
                 <div class="text-center mb-16">
                     <span class="text-sm font-semibold uppercase tracking-widest mb-4 block text-primary">Security First</span>

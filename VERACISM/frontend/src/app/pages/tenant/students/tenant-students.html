@@ -1,13 +1,14 @@
 <p-toast />
 <p-confirmdialog [style]="{ width: '450px' }" />
 
+<app-tour-fab (clicked)="startTour()" />
 <div class="p-4">
-    <div class="mb-6">
+    <div id="students-header" class="mb-6">
         <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">Student Management</h1>
         <p class="text-lg text-600 mb-0">Manage student records in your tenant</p>
     </div>
 
-    <p-toolbar styleClass="mb-6">
+    <p-toolbar id="students-toolbar" styleClass="mb-6">
         <ng-template #start>
             <p-button label="New Student" icon="pi pi-plus" severity="secondary" (onClick)="openNew()" />
         </ng-template>
@@ -16,6 +17,7 @@
     <p-message *ngIf="errorMessage" severity="error" [text]="errorMessage" styleClass="mb-4 w-full" />
 
     <p-table
+        id="students-table"
         #dt
         [loading]="loading"
         [value]="students"

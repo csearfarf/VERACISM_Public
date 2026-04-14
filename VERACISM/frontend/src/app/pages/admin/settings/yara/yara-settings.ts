@@ -15,6 +15,8 @@ import { YaraStatusWidget } from './components/yarastatuswidget';
 import { YaraRulesHeaderWidget } from './components/yararulesheaderwidget';
 import { YaraRulesTableWidget } from './components/yararulestablewidget';
 import { FileService } from '../../../../services/file.service';
+import { TourFabComponent } from '../../../../components/tour-fab/tour-fab.component';
+import { AdminYaraTourService } from '../../../../services/admin-yara-tour.service';
 
 @Component({
     selector: 'app-yara-settings',
@@ -33,19 +35,21 @@ import { FileService } from '../../../../services/file.service';
         TableModule,
         YaraStatusWidget,
         YaraRulesHeaderWidget,
-        YaraRulesTableWidget
+        YaraRulesTableWidget,
+        TourFabComponent
     ],
     providers: [MessageService, ConfirmationService],
     template: `
         <p-toast />
         <p-confirmdialog [style]="{ width: '450px' }" />
+        <app-tour-fab (clicked)="startTour()" />
 
         <!-- Hidden file inputs -->
         <input #yaraUploadInput  type="file" accept=".yar,.yara" style="display:none" (change)="onUploadFileSelected($event)" />
         <input #yaraTestFileInput type="file" style="display:none" (change)="onTestFileSelected($event)" />
 
         <div class="grid grid-cols-12 gap-8 p-4">
-            <div class="col-span-12">
+            <div id="yara-page-header" class="col-span-12">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">YARA Rules Setup</h1>
                 <p class="text-lg text-600 mb-5">Manage YARA scanning rules and rulesets</p>
             </div>
@@ -183,6 +187,9 @@ export class YaraSettings implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
+    private tourService = inject(AdminYaraTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     rules: any[] = [];
     loading = false;

@@ -11,11 +11,13 @@ import { MessageService, ConfirmationService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { HasPendingUpload } from '../../../guards/pending-upload.guard';
+import { TourFabComponent } from '../../../components/tour-fab/tour-fab.component';
+import { TenantFilesTourService } from '../../../services/tenant-files-tour.service';
 
 @Component({
     selector: 'app-tenant-files',
     standalone: true,
-    imports: [CommonModule, UploadConfigWidget, FileUploadWidget, FilesTableWidget, IntegrationGuideWidget, ToastModule, ConfirmDialogModule, FileViewerModalComponent],
+    imports: [CommonModule, UploadConfigWidget, FileUploadWidget, FilesTableWidget, IntegrationGuideWidget, ToastModule, ConfirmDialogModule, FileViewerModalComponent, TourFabComponent],
     providers: [MessageService, ConfirmationService],
     template: `
         <p-toast></p-toast>
@@ -28,16 +30,18 @@ import { HasPendingUpload } from '../../../guards/pending-upload.guard';
             (onClose)="closeViewer()">
         </app-file-viewer-modal>
         
+        <app-tour-fab (clicked)="startTour()" />
         <div class="grid grid-cols-12 gap-8 p-4">
-            <div class="col-span-12">
+            <div id="files-page-header" class="col-span-12">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">File Management</h1>
                 <p class="text-lg text-600 mb-5">Upload, scan, and manage your files</p>
             </div>
 
             <!-- Row 1: Upload (8) + Integration Guide (4) -->
             <div class="col-span-12 lg:col-span-8 flex flex-col gap-8 h-full">
-                <app-upload-config-widget />
+                <div id="files-upload-config"><app-upload-config-widget /></div>
                 <app-file-upload-widget
+                    id="files-upload-widget"
                     class="flex-1 min-h-0 flex flex-col"
                     [uploading]="uploading"
                     [uploadProgress]="uploadProgress"
@@ -48,11 +52,11 @@ import { HasPendingUpload } from '../../../guards/pending-upload.guard';
                     (onClearVersionMode)="clearVersionMode()" />
             </div>
             <div class="col-span-12 lg:col-span-4">
-                <app-integration-guide-widget />
+                <div id="files-integration-guide"><app-integration-guide-widget /></div>
             </div>
 
             <!-- Row 2: Files table full width -->
-            <div class="col-span-12">
+            <div id="files-table" class="col-span-12">
                 <app-files-table-widget
                     [files]="files"
                     [currentUserTenantId]="currentUserTenantId"
@@ -68,6 +72,9 @@ export class TenantFiles implements OnInit, HasPendingUpload {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
+    private tourService = inject(TenantFilesTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     files: any[] = [];
     uploading: boolean = false;

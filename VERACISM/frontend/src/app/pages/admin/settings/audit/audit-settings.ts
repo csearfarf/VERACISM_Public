@@ -12,6 +12,8 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { FileService } from '../../../../services/file.service';
+import { TourFabComponent } from '../../../../components/tour-fab/tour-fab.component';
+import { AdminAuditTourService } from '../../../../services/admin-audit-tour.service';
 
 @Component({
     selector: 'app-audit-settings',
@@ -28,18 +30,20 @@ import { FileService } from '../../../../services/file.service';
         MessageModule,
         ProgressSpinnerModule,
         IconFieldModule,
-        InputIconModule
+        InputIconModule,
+        TourFabComponent
     ],
     template: `
+        <app-tour-fab (clicked)="startTour()" />
         <div class="p-4">
-            <div class="mb-6">
+            <div id="audit-header" class="mb-6">
                 <div class="flex justify-between items-start">
                     <div>
                         <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">Audit Logs</h1>
                         <p class="text-lg text-600 mb-0">View all system activity and security events</p>
                     </div>
-                    <div class="flex gap-2">
-                        <p-button 
+                    <div id="audit-exports" class="flex gap-2">
+                        <p-button
                             label="Export CSV" 
                             icon="pi pi-file-excel" 
                             severity="secondary"
@@ -60,7 +64,7 @@ import { FileService } from '../../../../services/file.service';
             </div>
 
             <!-- Filters -->
-            <div class="bg-surface-0 dark:bg-surface-800 shadow-sm p-4 rounded-xl mb-6">
+            <div id="audit-filters" class="bg-surface-0 dark:bg-surface-800 shadow-sm p-4 rounded-xl mb-6">
                 <div class="flex flex-wrap gap-3" style="align-items: flex-end;">
                     <div class="flex-1" style="min-width: 200px;">
                         <label class="block mb-2 text-sm font-medium">Date Range</label>
@@ -94,6 +98,7 @@ import { FileService } from '../../../../services/file.service';
 
             <!-- Table -->
             <p-table
+                id="audit-table"
                 [loading]="loading"
                 #dt
                 [value]="logs"
@@ -145,6 +150,9 @@ import { FileService } from '../../../../services/file.service';
 })
 export class AuditSettings implements OnInit {
     private fileService = inject(FileService);
+    private tourService = inject(AdminAuditTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     @ViewChild('dt') dt!: Table;
 

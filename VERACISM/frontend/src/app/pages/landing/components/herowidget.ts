@@ -13,7 +13,7 @@ import { RippleModule } from 'primeng/ripple';
                 id="hero"
                 class="hero-section flex flex-col pt-6 px-6 lg:px-20 overflow-hidden"
             >
-                <div class="hero-content mx-6 md:mx-20 mt-0 md:mt-6">
+                <div id="tour-hero-heading" class="hero-content mx-6 md:mx-20 mt-0 md:mt-6">
                     <h1 class="text-5xl lg:text-6xl font-bold text-gray-900 leading-tight dark:!text-gray-700">
                         <span class="font-light block">VERACISM</span>
                         A Permanent, Decentralized, Blockchain-Backed Storage for Immutable Reports
@@ -22,7 +22,7 @@ import { RippleModule } from 'primeng/ripple';
                         Scan, store, and verify file authenticity with enterprise-grade security and immutable IPFS storage.
                     </p>
                     <div class="flex gap-4 mt-8 flex-wrap">
-                        <button pButton pRipple [rounded]="true" type="button" label="Login" routerLink="/login" class="text-xl! px-4!"></button>
+                        <button id="tour-login-btn" pButton pRipple [rounded]="true" type="button" label="Login" routerLink="/login" class="text-xl! px-4!"></button>
                         <!-- <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="Verify Document" icon="pi pi-shield" routerLink="/verify" class="text-xl! px-4!"></button>
                         <button pButton pRipple [rounded]="true" [outlined]="true" type="button" label="API Documentation" routerLink="/docs" class="text-xl! px-4!"></button> -->
                     </div>

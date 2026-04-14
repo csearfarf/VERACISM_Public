@@ -9,7 +9,7 @@ import { TagModule } from 'primeng/tag';
     standalone: true,
     imports: [CommonModule, TableModule, ButtonModule, TagModule],
     template: `
-        <div class="col-span-12">
+        <div id="yara-rules-table" class="col-span-12">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
                 <p-table
                     [value]="rules"

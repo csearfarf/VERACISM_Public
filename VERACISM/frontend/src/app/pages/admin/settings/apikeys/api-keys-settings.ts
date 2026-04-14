@@ -15,6 +15,8 @@ import { MessageModule } from 'primeng/message';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TooltipModule } from 'primeng/tooltip';
 import { FileService } from '../../../../services/file.service';
+import { TourFabComponent } from '../../../../components/tour-fab/tour-fab.component';
+import { AdminApiKeysTourService } from '../../../../services/admin-apikeys-tour.service';
 import { EMPTY } from 'rxjs';
 import { expand, reduce } from 'rxjs/operators';
 
@@ -42,21 +44,23 @@ const AVAILABLE_SCOPES = [
         MessageModule,
         ProgressSpinnerModule,
         TooltipModule,
-        SelectModule
+        SelectModule,
+        TourFabComponent
     ],
     providers: [MessageService, ConfirmationService],
     template: `
         <p-toast />
         <p-confirmdialog [style]="{ width: '450px' }" />
+        <app-tour-fab (clicked)="startTour()" />
 
         <div class="p-4">
-            <div class="mb-6">
+            <div id="apikeys-header" class="mb-6">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">API Keys</h1>
                 <p class="text-lg text-600 mb-0">Manage programmatic API access for your tenant</p>
             </div>
 
             <!-- Filter Bar -->
-            <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round mb-4">
+            <div id="apikeys-filters" class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round mb-4">
                 <div class="flex flex-wrap items-end gap-4">
                     <div class="flex flex-col gap-2">
                         <label class="font-semibold text-sm">Tenant</label>
@@ -117,6 +121,7 @@ const AVAILABLE_SCOPES = [
             </div>
 
             <p-table
+                id="apikeys-table"
                 *ngIf="!loading"
                 [value]="filteredClients"
                 [rows]="10"
@@ -257,6 +262,9 @@ export class ApiKeysSettings implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
+    private tourService = inject(AdminApiKeysTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     clients: any[] = [];
     filteredClients: any[] = [];

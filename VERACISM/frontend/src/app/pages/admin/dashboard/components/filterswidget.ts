@@ -18,7 +18,7 @@ export interface DashboardFilters {
     imports: [CommonModule, SelectModule, DatePickerModule, ButtonModule, FormsModule],
     template: `
         <div class="col-span-12">
-            <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
+            <div id="admin-tour-filters" class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
                 <div class="flex flex-wrap gap-3" style="align-items: flex-end;">
                     <div class="flex-1" style="min-width: 200px;">
                         <label class="block mb-2">Date Range</label>

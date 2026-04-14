@@ -19,7 +19,7 @@ interface SidebarUser {
     selector: 'app-sidebar',
     standalone: true,
     imports: [CommonModule, AppMenu, AppAdminMenu, AppTenantMenu, TagModule],
-    template: ` <div class="layout-sidebar" style="display:flex; flex-direction:column;">
+    template: ` <div id="layout-sidebar" class="layout-sidebar" style="display:flex; flex-direction:column;">
         <div style="overflow-y: auto;">
             <app-admin-menu *ngIf="menuType === 'admin'"></app-admin-menu>
             <app-tenant-menu *ngIf="menuType === 'tenant'"></app-tenant-menu>

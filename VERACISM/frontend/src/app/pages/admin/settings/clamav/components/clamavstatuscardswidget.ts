@@ -9,7 +9,7 @@ import { SkeletonModule } from 'primeng/skeleton';
     imports: [CommonModule, TagModule, SkeletonModule],
     template: `
         <!-- Engine Status -->
-        <div class="col-span-12 md:col-span-6">
+        <div id="clamav-status" class="col-span-12 md:col-span-6">
             <div class="card mb-0 h-full">
                 <h5 class="text-lg font-semibold mb-4 text-900 dark:text-surface-0">Engine Status</h5>
                 <div class="flex flex-col gap-3">

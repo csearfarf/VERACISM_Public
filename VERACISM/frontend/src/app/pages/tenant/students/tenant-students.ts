@@ -15,6 +15,8 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { MessageModule } from 'primeng/message';
 import { FileService } from '../../../services/file.service';
+import { TourFabComponent } from '../../../components/tour-fab/tour-fab.component';
+import { TenantStudentsTourService } from '../../../services/tenant-students-tour.service';
 
 @Component({
     selector: 'app-tenant-students',
@@ -33,7 +35,8 @@ import { FileService } from '../../../services/file.service';
         InputIconModule,
         IconFieldModule,
         ProgressSpinnerModule,
-        MessageModule
+        MessageModule,
+        TourFabComponent
     ],
     templateUrl: './tenant-students.html',
     providers: [MessageService, ConfirmationService]
@@ -42,6 +45,9 @@ export class TenantStudents implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
+    private tourService = inject(TenantStudentsTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     @ViewChild('dt') dt!: Table;
 
