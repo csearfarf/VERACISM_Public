@@ -1,5 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, signal, computed } from '@angular/core';
+import { RouterModule } from '@angular/router';
+import { Location } from '@angular/common';
 import { TagModule } from 'primeng/tag';
 import { ButtonModule } from 'primeng/button';
 import { DividerModule } from 'primeng/divider';
@@ -641,7 +643,7 @@ $roles = json_decode($response, true);`
 @Component({
     selector: 'app-documentation',
     standalone: true,
-    imports: [CommonModule, TagModule, ButtonModule, DividerModule, TooltipModule],
+    imports: [CommonModule, TagModule, ButtonModule, DividerModule, TooltipModule, RouterModule],
     styles: [`
         :host {
             display: block;
@@ -1121,6 +1123,8 @@ $roles = json_decode($response, true);`
             <!-- ===================== LEFT SIDEBAR ===================== -->
             <aside class="docs-sidebar">
                 <div class="docs-sidebar-header">
+                    <button pButton [text]="true" [rounded]="true" icon="pi pi-arrow-left" size="small"
+                            (click)="goBack()" class="mb-2 -ml-1" pTooltip="Go back" tooltipPosition="right"></button>
                     <h2>VERACISM API</h2>
                     <p>v1 Reference</p>
                 </div>
@@ -1372,6 +1376,12 @@ export class Documentation {
     readonly groups = ENDPOINT_GROUPS;
     readonly languages = LANGUAGES;
     readonly baseUrl = BASE_URL;
+
+    constructor(private location: Location) {}
+
+    goBack(): void {
+        this.location.back();
+    }
 
     selectedEndpoint = signal<Endpoint | null>(null);
     selectedLang = signal<string>('curl');

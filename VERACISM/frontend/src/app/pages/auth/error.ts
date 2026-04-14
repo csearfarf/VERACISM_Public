@@ -8,7 +8,7 @@ import { AppFloatingConfigurator } from '../../layout/component/app.floatingconf
     selector: 'app-error',
     imports: [ButtonModule, RippleModule, RouterModule, AppFloatingConfigurator, ButtonModule],
     standalone: true,
-    template: ` <app-floating-configurator />
+    template: ` <app-floating-configurator class="hidden" />
         <div class="bg-surface-50 dark:bg-surface-950 flex items-center justify-center min-h-screen min-w-screen overflow-hidden">
             <div class="flex flex-col items-center justify-center">
                 <div style="border-radius: 56px; padding: 0.3rem; background: linear-gradient(180deg, rgba(233, 30, 99, 0.4) 10%, rgba(33, 150, 243, 0) 30%)">

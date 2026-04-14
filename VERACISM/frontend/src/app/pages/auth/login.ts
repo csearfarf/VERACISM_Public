@@ -27,7 +27,7 @@ import { Auth0AuthService } from '../../services/auth0-auth.service';
         AppFloatingConfigurator
     ],
     template: `
-        <app-floating-configurator />
+        <app-floating-configurator class="hidden" />
         <div class="flex h-screen w-full overflow-hidden">
             <!-- Left Branded Panel — hidden on mobile -->
             <div
@@ -168,7 +168,7 @@ import { Auth0AuthService } from '../../services/auth0-auth.service';
                             <!-- Footer -->
                             <div class="text-center text-xs text-muted-color mt-8">
                                 <p>Secured by Auth0</p>
-                                <p class="mt-2">
+                                <p class="mt-2 hidden">
                                     <a routerLink="/auth/logout" class="text-primary hover:underline">
                                         Already logged in? Click here to logout completely
                                     </a>

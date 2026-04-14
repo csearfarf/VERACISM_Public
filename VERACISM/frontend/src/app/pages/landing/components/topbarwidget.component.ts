@@ -37,7 +37,7 @@ import { AppFloatingConfigurator } from "@/layout/component/app.floatingconfigur
             </ul>
             <div class="flex border-t lg:border-t-0 border-surface py-4 lg:py-0 mt-4 lg:mt-0 gap-2">
                 <button pButton pRipple label="Verify Document" icon="pi pi-shield" routerLink="/verify" [rounded]="true"></button>
-                <app-floating-configurator [float]="false"/>
+                <app-floating-configurator [float]="false" class="hidden"/>
             </div>
         </div> `
 })
