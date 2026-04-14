@@ -12,6 +12,8 @@ import { ClamavStatusCardsWidget } from './components/clamavstatuscardswidget';
 import { ClamavActionsWidget } from './components/clamavactionswidget';
 import { ClamavActivityWidget } from './components/clamavactivitywidget';
 import { FileService } from '../../../../services/file.service';
+import { TourFabComponent } from '../../../../components/tour-fab/tour-fab.component';
+import { AdminClamavTourService } from '../../../../services/admin-clamav-tour.service';
 
 @Component({
     selector: 'app-clamav-settings',
@@ -27,17 +29,19 @@ import { FileService } from '../../../../services/file.service';
         TabsModule,
         ClamavStatusCardsWidget,
         ClamavActionsWidget,
-        ClamavActivityWidget
+        ClamavActivityWidget,
+        TourFabComponent
     ],
     providers: [MessageService],
     template: `
         <p-toast />
+        <app-tour-fab (clicked)="startTour()" />
 
         <!-- Hidden file input for test scan -->
         <input #testFileInput type="file" style="display:none" (change)="onTestFileSelected($event)" />
 
         <div class="grid grid-cols-12 gap-8 p-4">
-            <div class="col-span-12">
+            <div id="clamav-page-header" class="col-span-12">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">ClamAV Setup</h1>
                 <p class="text-lg text-600 mb-5">Configure and manage ClamAV antivirus engine</p>
             </div>
@@ -188,6 +192,9 @@ import { FileService } from '../../../../services/file.service';
 export class ClamavSettings implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
+    private tourService = inject(AdminClamavTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     // Status
     status: any = null;

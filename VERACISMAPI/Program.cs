@@ -165,7 +165,8 @@ builder.Services.AddCors(options =>
           .AllowAnyMethod()
           .AllowAnyHeader()
           .AllowCredentials()
-          .SetIsOriginAllowedToAllowWildcardSubdomains();
+          .SetIsOriginAllowedToAllowWildcardSubdomains()
+          .SetPreflightMaxAge(TimeSpan.FromSeconds(86400)); // Cache preflight for 24 hours
   });
 });
 
@@ -319,6 +320,7 @@ app.Use(async (context, next) =>
     context.Response.Headers["Access-Control-Allow-Credentials"] = "true";
     context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
     context.Response.Headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Accept";
+    context.Response.Headers["Access-Control-Max-Age"] = "86400"; // Cache preflight for 24 hours
   }
 
   // Handle preflight requests

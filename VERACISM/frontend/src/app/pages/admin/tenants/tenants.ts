@@ -8,6 +8,8 @@ import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { TenantsCrudTableWidget } from './components/tenantscrudtablewidget';
 import { TenantUserEditDialog } from './components/tenant-user-edit-dialog';
 import { NewTenantUserDialog } from './components/new-tenant-user-dialog';
+import { TourFabComponent } from '../../../components/tour-fab/tour-fab.component';
+import { AdminTenantsTourService } from '../../../services/admin-tenants-tour.service';
 
 @Component({
     selector: 'app-tenants',
@@ -18,21 +20,24 @@ import { NewTenantUserDialog } from './components/new-tenant-user-dialog';
         ConfirmDialogModule,
         TenantsCrudTableWidget,
         TenantUserEditDialog,
-        NewTenantUserDialog
+        NewTenantUserDialog,
+        TourFabComponent
     ],
     template: `
+        <app-tour-fab (clicked)="startTour()" />
         <div class="p-4">
-            <div class="mb-6">
+            <div id="tenants-header" class="mb-6">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">Tenants Management</h1>
                 <p class="text-lg text-600 mb-0">Manage all tenant accounts and their settings</p>
             </div>
 
-            <app-tenants-crud-table-widget
-                (editUser)="onEditUser($event)"
-                (deleteUser)="onDeleteUser($event)"
-                (addUser)="showNewUserDialog = true"
-            />
-        </div>
+            <div id="tenants-table">
+                <app-tenants-crud-table-widget
+                    (editUser)="onEditUser($event)"
+                    (deleteUser)="onDeleteUser($event)"
+                    (addUser)="showNewUserDialog = true"
+                />
+            </div>
 
         <app-tenant-user-edit-dialog
             [(visible)]="showEditDialog"
@@ -53,6 +58,9 @@ import { NewTenantUserDialog } from './components/new-tenant-user-dialog';
 export class Tenants implements OnInit {
     private http = inject(HttpClient);
     private readonly apiUrl = ApiConfig.getEndpoint('Users');
+    private tourService = inject(AdminTenantsTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     @ViewChild(TenantsCrudTableWidget) tableWidget!: TenantsCrudTableWidget;
 

@@ -22,7 +22,7 @@ import { ButtonModule } from 'primeng/button';
         .icon-green  { background: #dcfce7; color: #16a34a; }
     `],
     template: `
-        <div class="col-span-12">
+        <div id="yara-header-actions" class="col-span-12">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
                 <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Actions</h5>
                 <div class="grid grid-cols-2 md:grid-cols-3 gap-4">

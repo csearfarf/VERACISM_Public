@@ -8,7 +8,7 @@ import { AppFloatingConfigurator } from '../../layout/component/app.floatingconf
     standalone: true,
     imports: [RouterModule, AppFloatingConfigurator, ButtonModule],
     template: `
-        <app-floating-configurator />
+        <app-floating-configurator class="hidden" />
         <div class="flex h-screen w-full overflow-hidden">
             <!-- Left Branded Panel -->
             <div

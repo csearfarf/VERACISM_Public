@@ -8,7 +8,7 @@ import { SkeletonModule } from 'primeng/skeleton';
     standalone: true,
     imports: [CommonModule, TagModule, SkeletonModule],
     template: `
-        <div class="col-span-12">
+        <div id="clamav-activity" class="col-span-12">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
                 <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Recent Activity</h5>
 

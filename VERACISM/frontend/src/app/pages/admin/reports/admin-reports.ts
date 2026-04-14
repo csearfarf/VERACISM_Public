@@ -14,6 +14,8 @@ import { MessageModule } from 'primeng/message';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import { FileService, ReportResponse } from '../../../services/file.service';
+import { TourFabComponent } from '../../../components/tour-fab/tour-fab.component';
+import { AdminReportsTourService } from '../../../services/admin-reports-tour.service';
 
 @Component({
     selector: 'app-admin-reports',
@@ -30,21 +32,23 @@ import { FileService, ReportResponse } from '../../../services/file.service';
         InputTextModule,
         ProgressSpinnerModule,
         MessageModule,
-        ToastModule
+        ToastModule,
+        TourFabComponent
     ],
     providers: [MessageService],
     template: `
         <p-toast />
+        <app-tour-fab (clicked)="startTour()" />
 
         <div class="p-4">
             <!-- Header -->
-            <div class="mb-6">
+            <div id="reports-header" class="mb-6">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">Reports</h1>
                 <p class="text-lg text-600 mb-0">View and manage all document scan reports</p>
             </div>
 
             <!-- Filter Bar -->
-            <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round mb-4">
+            <div id="reports-filters" class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round mb-4">
                 <div class="flex flex-wrap items-end gap-4">
                     <!-- Tenant Dropdown -->
                     <div class="flex flex-col gap-2">
@@ -140,7 +144,7 @@ import { FileService, ReportResponse } from '../../../services/file.service';
 
             <!-- Reports Table -->
             @if (!loading && !errorMessage && selectedTenantId) {
-                <div class="bg-surface-0 dark:bg-surface-800 shadow-2 border-round">
+                <div id="reports-table" class="bg-surface-0 dark:bg-surface-800 shadow-2 border-round">
                     <p-table
                         [value]="filteredReports"
                         [paginator]="true"
@@ -230,6 +234,9 @@ export class AdminReports implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private router = inject(Router);
+    private tourService = inject(AdminReportsTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     // State
     loading = false;

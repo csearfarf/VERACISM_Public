@@ -6,7 +6,7 @@ import { CommonModule } from '@angular/common';
     standalone: true,
     imports: [CommonModule],
     template: `
-        <div class="col-span-12 md:col-span-6 lg:col-span-3">
+        <div id="tenant-tour-stats" class="col-span-12 md:col-span-6 lg:col-span-3">
             <div class="card mb-0">
                 <div class="flex justify-between mb-4">
                     <div>

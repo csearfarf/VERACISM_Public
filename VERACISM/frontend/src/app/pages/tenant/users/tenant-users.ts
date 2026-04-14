@@ -16,6 +16,8 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { MessageModule } from 'primeng/message';
 import { TooltipModule } from 'primeng/tooltip';
 import { FileService } from '../../../services/file.service';
+import { TourFabComponent } from '../../../components/tour-fab/tour-fab.component';
+import { TenantUsersTourService } from '../../../services/tenant-users-tour.service';
 import { forkJoin, EMPTY } from 'rxjs';
 import { expand, reduce } from 'rxjs/operators';
 
@@ -44,25 +46,28 @@ const AVAILABLE_SCOPES = [
         InputIconModule,
         IconFieldModule,
         MessageModule,
-        TooltipModule
+        TooltipModule,
+        TourFabComponent
     ],
     template: `
         <p-toast />
         <p-confirmdialog [style]="{ width: '450px' }" />
+        <app-tour-fab (clicked)="startTour()" />
 
         <div class="p-4">
-            <div class="mb-6">
+            <div id="users-header" class="mb-6">
                 <h1 class="text-4xl font-bold mb-2 text-900 dark:text-surface-0">User Management</h1>
                 <p class="text-lg text-600 mb-0">Manage API integrator users in your tenant</p>
             </div>
 
-            <p-toolbar styleClass="mb-6">
+            <p-toolbar id="users-toolbar" styleClass="mb-6">
                 <ng-template #start>
                     <p-button label="Create User" icon="pi pi-plus" severity="secondary" (onClick)="openCreateDialog()" />
                 </ng-template>
             </p-toolbar>
 
             <p-table
+                id="users-table"
                 #dt
                 [value]="users"
                 [loading]="loading"
@@ -257,6 +262,9 @@ export class TenantUsers implements OnInit {
     private fileService = inject(FileService);
     private messageService = inject(MessageService);
     private confirmationService = inject(ConfirmationService);
+    private tourService = inject(TenantUsersTourService);
+
+    startTour(): void { this.tourService.startTour(); }
 
     @ViewChild('dt') dt!: Table;
 

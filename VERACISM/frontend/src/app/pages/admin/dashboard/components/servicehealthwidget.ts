@@ -16,7 +16,7 @@ interface ServiceStatus {
     standalone: true,
     imports: [CommonModule, TagModule],
     template: `
-        <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
+        <div id="admin-tour-service-health" class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
             <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Service Health</h5>
             <div class="grid grid-cols-12 gap-4">
                 <div *ngFor="let svc of services" class="col-span-12 sm:col-span-6 lg:col-span-3">

@@ -8,7 +8,7 @@ import { TableModule } from 'primeng/table';
     standalone: true,
     imports: [CommonModule, TagModule, TableModule],
     template: `
-        <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
+        <div id="tenant-tour-recent-reports" class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
             <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Recent Reports</h5>
             <p-table [value]="reports" [rows]="10" [tableStyle]="{ 'min-width': '30rem' }" [rowHover]="true">
                 <ng-template #header>

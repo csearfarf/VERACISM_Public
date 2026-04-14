@@ -8,7 +8,7 @@ import { SkeletonModule } from 'primeng/skeleton';
     standalone: true,
     imports: [CommonModule, TagModule, SkeletonModule],
     template: `
-        <div class="col-span-12">
+        <div id="yara-status" class="col-span-12">
             <div class="card mb-0">
                 <h5 class="text-lg font-semibold mb-4 text-900 dark:text-surface-0">YARA Engine Status</h5>
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-6">

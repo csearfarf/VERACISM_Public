@@ -24,7 +24,7 @@ import { CommonModule } from '@angular/common';
 
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-12 lg:gap-8">
                     <!-- Step 1: Scan -->
-                    <div class="text-center relative">
+                    <div id="tour-how-scan" class="text-center relative">
                         <div class="relative inline-block mb-8">
                             <div class="flex items-center justify-center mx-auto rounded-2xl"
                                  style="width: 8rem; height: 8rem; background: linear-gradient(135deg, #3b82f6, #2563eb); box-shadow: 0 8px 32px rgba(59, 130, 246, 0.3);">
@@ -45,7 +45,7 @@ import { CommonModule } from '@angular/common';
                     </div>
 
                     <!-- Step 2: Store -->
-                    <div class="text-center relative">
+                    <div id="tour-how-store" class="text-center relative">
                         <div class="relative inline-block mb-8">
                             <div class="flex items-center justify-center mx-auto rounded-2xl"
                                  style="width: 8rem; height: 8rem; background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 8px 32px rgba(34, 197, 94, 0.3);">
@@ -66,7 +66,7 @@ import { CommonModule } from '@angular/common';
                     </div>
 
                     <!-- Step 3: Verify -->
-                    <div class="text-center relative">
+                    <div id="tour-how-verify" class="text-center relative">
                         <div class="relative inline-block mb-8">
                             <div class="flex items-center justify-center mx-auto rounded-2xl"
                                  style="width: 8rem; height: 8rem; background: linear-gradient(135deg, #a855f7, #9333ea); box-shadow: 0 8px 32px rgba(168, 85, 247, 0.3);">

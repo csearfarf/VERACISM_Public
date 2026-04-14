@@ -23,7 +23,7 @@ import { ButtonModule } from 'primeng/button';
         .icon-orange { background: #ffedd5; color: #ea580c; }
     `],
     template: `
-        <div class="col-span-12">
+        <div id="clamav-actions" class="col-span-12">
             <div class="bg-surface-0 dark:bg-surface-800 shadow-2 p-4 border-round">
                 <h5 class="text-xl font-semibold mb-4 text-900 dark:text-surface-0">Actions</h5>
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-4">

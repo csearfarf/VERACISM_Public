@@ -1,9 +1,13 @@
 import { CommonModule } from '@angular/common';
-import { Component, signal, computed } from '@angular/core';
+import { Component, signal, computed, inject } from '@angular/core';
+import { RouterModule } from '@angular/router';
+import { Location } from '@angular/common';
 import { TagModule } from 'primeng/tag';
 import { ButtonModule } from 'primeng/button';
 import { DividerModule } from 'primeng/divider';
 import { TooltipModule } from 'primeng/tooltip';
+import { TourFabComponent } from '../../components/tour-fab/tour-fab.component';
+import { DocsTourService } from '../../services/docs-tour.service';
 // ---------------------------------------------------------------------------
 // Interfaces
 // ---------------------------------------------------------------------------
@@ -641,7 +645,7 @@ $roles = json_decode($response, true);`
 @Component({
     selector: 'app-documentation',
     standalone: true,
-    imports: [CommonModule, TagModule, ButtonModule, DividerModule, TooltipModule],
+    imports: [CommonModule, TagModule, ButtonModule, DividerModule, TooltipModule, RouterModule, TourFabComponent],
     styles: [`
         :host {
             display: block;
@@ -1117,10 +1121,13 @@ $roles = json_decode($response, true);`
         }
     `],
     template: `
+        <app-tour-fab (clicked)="startTour()" />
         <div class="docs-layout">
             <!-- ===================== LEFT SIDEBAR ===================== -->
-            <aside class="docs-sidebar">
-                <div class="docs-sidebar-header">
+            <aside id="docs-sidebar" class="docs-sidebar">
+                <div id="docs-sidebar-header" class="docs-sidebar-header">
+                    <button pButton [text]="true" [rounded]="true" icon="pi pi-arrow-left" size="small"
+                            (click)="goBack()" class="mb-2 -ml-1" pTooltip="Go back" tooltipPosition="right"></button>
                     <h2>VERACISM API</h2>
                     <p>v1 Reference</p>
                 </div>
@@ -1158,7 +1165,7 @@ $roles = json_decode($response, true);`
             </aside>
 
             <!-- ===================== CENTER PANEL ===================== -->
-            <main class="docs-center">
+            <main id="docs-center" class="docs-center">
                 @if (selectedEndpoint(); as ep) {
                     <h1 class="center-title">{{ ep.summary }}</h1>
 
@@ -1328,7 +1335,7 @@ $roles = json_decode($response, true);`
             </main>
 
             <!-- ===================== RIGHT PANEL ===================== -->
-            <aside class="docs-right">
+            <aside id="docs-right" class="docs-right">
                 @if (selectedEndpoint(); as ep) {
                     <!-- Language Tabs -->
                     <div class="lang-tabs">
@@ -1372,6 +1379,16 @@ export class Documentation {
     readonly groups = ENDPOINT_GROUPS;
     readonly languages = LANGUAGES;
     readonly baseUrl = BASE_URL;
+
+    private tourService = inject(DocsTourService);
+
+    constructor(private location: Location) {}
+
+    startTour(): void { this.tourService.startTour(); }
+
+    goBack(): void {
+        this.location.back();
+    }
 
     selectedEndpoint = signal<Endpoint | null>(null);
     selectedLang = signal<string>('curl');
