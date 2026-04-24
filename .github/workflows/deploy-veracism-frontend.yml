@@ -8,7 +8,7 @@ on:
       - "VERACISM/frontend/**"
       - ".github/workflows/deploy-veracism-frontend.yml"
 
-workflow_dispatch:
+  workflow_dispatch:
 
 jobs:
   build-and-deploy:
