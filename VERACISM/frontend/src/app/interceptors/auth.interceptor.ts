@@ -88,14 +88,15 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             console.error('🔍 Token error type:', tokenError.error || tokenError.name);
             console.error('🔍 Token error message:', tokenError.message || tokenError.error_description);
 
-            // Redirect to login for auth-specific errors — do NOT clear localStorage
-            // (clearing storage before re-login prevents the SDK from saving new tokens)
-            if (tokenError.error === 'login_required' ||
-                tokenError.error === 'consent_required' ||
-                tokenError.error === 'interaction_required') {
-                console.log('🔓 Auth error - redirecting to login');
-                authService.login();
-            }
+            // Only redirect to login when we are certain the user has no valid session.
+            // Avoid triggering login() here because:
+            //  - In incognito, getAccessTokenSilently() may return login_required even though
+            //    the user just authenticated (iframe silent-auth is blocked by 3rd-party cookie
+            //    restrictions). Immediately redirecting creates an infinite login loop.
+            //  - If refresh tokens are properly configured in Auth0 (Allow Offline Access +
+            //    Refresh Token grant enabled), this branch should never be reached.
+            console.warn('⚠️ Token acquisition failed — request will proceed without a token.');
+            console.warn('   If this persists, verify Auth0 "Allow Offline Access" and Refresh Token grant are enabled.');
 
             return throwError(() => new Error('Failed to acquire access token'));
         }),

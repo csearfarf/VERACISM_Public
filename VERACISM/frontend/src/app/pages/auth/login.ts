@@ -107,7 +107,7 @@ import { Auth0AuthService } from '../../services/auth0-auth.service';
                 <div class="w-full" style="max-width: 28rem">
                     <!-- Logo + Heading -->
                     <div class="text-center mb-10">
-                        <img src="veracism.svg" alt="VERACISM" class="h-14 w-auto mx-auto mb-6" />
+                        <img src="veracism.svg" alt="VERACISM" class="h-14 w-auto mx-auto mb-6" style="height: 12rem;" />
                         <h1 class="text-surface-900 dark:text-surface-0 text-3xl font-bold mb-2">Welcome back</h1>
                         <p class="text-muted-color text-base">Sign in to continue to VERACISM</p>
                     </div>

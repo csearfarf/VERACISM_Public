@@ -112,6 +112,7 @@ interface TenantOption {
                     [loading]="saving"
                     [disabled]="saving || loadingTenants || emailExistsWarning"
                     (click)="onSubmit()"
+                    [style]="{ 'background-color': '#F1F5F9', 'border-color': '#F1F5F9', 'color': '#ffffff' }"
                 />
             </ng-template>
         </p-dialog>
