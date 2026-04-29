@@ -271,6 +271,6 @@ After login, users are automatically redirected to `/admin` or `/tenant` based o
 
 ---
 
-## Built for UPOU
+## Built for International School Manila
 
 VERACISM was designed and developed as a document verification solution for the **International School Manila**, enabling academic institutions to securely manage, scan, and verify student credentials with decentralized, tamper-evident storage.
