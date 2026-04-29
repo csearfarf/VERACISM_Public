@@ -195,6 +195,7 @@ const AVAILABLE_SCOPES = [
                             optionValue="tenantId"
                             placeholder="Select tenant"
                             [style]="{ width: '100%' }"
+                            appendTo="body"
                             [class.ng-invalid]="submitted && !newTenantId"
                             [class.ng-dirty]="submitted && !newTenantId">
                         </p-select>

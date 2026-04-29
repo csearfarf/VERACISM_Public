@@ -85,6 +85,11 @@ const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY
 
 // -- Performance: reuse a single Wallet instance instead of re-creating per request --
 const signer = new Wallet(WALLET_PRIVATE_KEY)
+const walletAddress = signer.address
+
+if (WALLET_PUBLIC_KEY && WALLET_PUBLIC_KEY.toLowerCase() !== walletAddress.toLowerCase()) {
+  log.warn(`[Config] WALLET_PUBLIC_KEY (${WALLET_PUBLIC_KEY}) does not match derived wallet address (${walletAddress}). Using derived wallet address for crypto operations.`)
+}
 
 // -- Performance: cache Kavach JWT only --
 // The JWT is a stable session token valid for ~1 hr — safe to cache.
@@ -124,10 +129,10 @@ async function getSignedMessage() {
   // Always fetch a fresh auth message — the nonce is single-use on Kavach's
   // servers. Caching the signed message causes a recovered-address mismatch
   // on the second request and breaks fetchEncryptionKey.
-  const authRes = await lighthouse.getAuthMessage(signer.address)
+  const authRes = await lighthouse.getAuthMessage(walletAddress)
   const messageRequested = authRes.data.message
   const signedMessage = await signer.signMessage(messageRequested)
-  return { publicKey: signer.address, signedMessage }
+  return { publicKey: walletAddress, signedMessage }
 }
 
 // ---------------------------------------------------------------------------
@@ -158,13 +163,15 @@ async function withRetry(fn, { maxAttempts = 3, baseDelayMs = 1500, label = 'op'
 // IPFS gateway fallbacks (tried in order when the primary SDK path fails)
 // ---------------------------------------------------------------------------
 const IPFS_GATEWAYS = [
+  // Preferred Lighthouse web gateway (fast-path fallback before other gateways)
+  cid => ({ url: `https://costly-fish-ege7q.lighthouseweb3.xyz/ipfs/${cid}`,  method: 'GET'  }),
   // Lighthouse's own Kubo RPC endpoint (same as SDK — but now with retry)
   cid => ({ url: `https://gateway.lighthouse.storage/api/v0/cat/${cid}`, method: 'POST' }),
   // Lighthouse HTTP gateway path
   cid => ({ url: `https://gateway.lighthouse.storage/ipfs/${cid}`,        method: 'GET'  }),
   // Public IPFS gateways
   cid => ({ url: `https://ipfs.io/ipfs/${cid}`,                           method: 'GET'  }),
-  cid => ({ url: `https://cloudflare-ipfs.com/ipfs/${cid}`,               method: 'GET'  }),
+  cid => ({ url: `https://dweb.link/ipfs/${cid}`,                         method: 'GET'  }),
 ]
 
 // ---------------------------------------------------------------------------
@@ -225,20 +232,10 @@ async function decryptBytesNative(encryptedBuffer, password) {
 }
 
 // ---------------------------------------------------------------------------
-// safeDecryptFile: SDK path first (2 attempts), then multi-gateway fallback
+// safeDecryptFile: gateway-first strategy, then SDK fallback
 // ---------------------------------------------------------------------------
 async function safeDecryptFile(cid, key) {
-  // --- Path 1: Lighthouse SDK (already has 2-hr AbortController internally) ---
-  try {
-    return await withRetry(
-      () => lighthouse.decryptFile(cid, key),
-      { maxAttempts: 2, baseDelayMs: 2000, label: `decrypt-sdk:${cid.slice(0, 12)}` }
-    )
-  } catch (sdkErr) {
-    log.warn(`[Decrypt] SDK path exhausted (${sdkErr.message}) — falling back to gateway fetch`)
-  }
-
-  // --- Path 2: Fetch raw encrypted bytes → native AES-GCM decrypt ---
+  // --- Path 1: Fetch raw encrypted bytes → native AES-GCM decrypt ---
   // Uses Node.js native https (no undici bodyTimeout risk on large files)
   let lastErr
   for (const gatewayFn of IPFS_GATEWAYS) {
@@ -261,7 +258,16 @@ async function safeDecryptFile(cid, key) {
     }
   }
 
-  throw new Error(`All decrypt paths exhausted. Last error: ${lastErr?.message}`)
+  // --- Path 2: Lighthouse SDK (already has 2-hr AbortController internally) ---
+  try {
+    log.info(`[Decrypt] Gateway paths exhausted — trying SDK decrypt as fallback`)
+    return await withRetry(
+      () => lighthouse.decryptFile(cid, key),
+      { maxAttempts: 2, baseDelayMs: 2000, label: `decrypt-sdk:${cid.slice(0, 12)}` }
+    )
+  } catch (sdkErr) {
+    throw new Error(`All decrypt paths exhausted. Gateway error: ${lastErr?.message}; SDK error: ${sdkErr.message}`)
+  }
 }
 
 app.get("/health", (req, res) => {
@@ -298,7 +304,7 @@ app.post("/upload-encrypted", requireApiKey, upload.single("file"), async (req, 
 
     // Uses Lighthouse SDK encrypted upload — wrapped with retry for transient network failures
     const result = await withRetry(
-      () => lighthouse.uploadEncrypted(req.file.path, LIGHTHOUSE_API_KEY, WALLET_PUBLIC_KEY, jwt),
+      () => lighthouse.uploadEncrypted(req.file.path, LIGHTHOUSE_API_KEY, walletAddress, jwt),
       { maxAttempts: 3, baseDelayMs: 2000, label: 'upload-encrypted' }
     )
 
@@ -336,7 +342,10 @@ app.get("/view-encrypted/:cid", requireApiKey, async (req, res) => {
 
     log.info(`[View] Fetching encryption key...`, rid)
     const tk = Date.now()
-    const keyObject = await lighthouse.fetchEncryptionKey(cid, publicKey, signedMessage)
+    const keyObject = await withRetry(
+      () => lighthouse.fetchEncryptionKey(cid, publicKey, signedMessage),
+      { maxAttempts: 2, baseDelayMs: 1000, label: `fetch-key:${cid.slice(0, 12)}` }
+    )
 
     if (!keyObject || !keyObject.data || !keyObject.data.key) {
       throw new Error('Failed to fetch encryption key')
@@ -389,7 +398,10 @@ app.get("/download-encrypted/:cid", requireApiKey, async (req, res) => {
 
     log.info(`[Download] Fetching encryption key...`, rid)
     const tk = Date.now()
-    const keyObject = await lighthouse.fetchEncryptionKey(cid, publicKey, signedMessage)
+    const keyObject = await withRetry(
+      () => lighthouse.fetchEncryptionKey(cid, publicKey, signedMessage),
+      { maxAttempts: 2, baseDelayMs: 1000, label: `fetch-key:${cid.slice(0, 12)}` }
+    )
 
     if (!keyObject || !keyObject.data || !keyObject.data.key) {
       throw new Error('Failed to fetch encryption key')
@@ -433,11 +445,10 @@ app.get("/balance", requireApiKey, async (req, res) => {
 // Wallet info endpoint
 app.get("/wallet", requireApiKey, async (req, res) => {
   try {
-    const signer = new Wallet(WALLET_PRIVATE_KEY)
-    
     res.json({
-      address: signer.address,
-      publicKey: WALLET_PUBLIC_KEY
+      address: walletAddress,
+      publicKey: walletAddress,
+      configuredPublicKey: WALLET_PUBLIC_KEY || null
     })
   } catch (err) {
     log.error(`[Wallet] ${err.message}`, req.reqId)

@@ -34,7 +34,7 @@ namespace VERACISMAPI.Services
         await net.WriteAsync(cmd, ct);
 
         using var reader = new StreamReader(net, Encoding.ASCII, false, 256, leaveOpen: true);
-        var line = await reader.ReadLineAsync() ?? string.Empty;
+        var line = await reader.ReadLineAsync(ct) ?? string.Empty;
 
         // Sanitize raw response — strip server path, show only filename
         // ClamAV returns: "C:\path\to\file: OK" or "C:\path\to\file: SigName FOUND"
@@ -76,7 +76,7 @@ namespace VERACISMAPI.Services
       await using var net = client.GetStream();
       await net.WriteAsync(Encoding.ASCII.GetBytes("PING\n"), ct);
       using var r = new StreamReader(net, Encoding.ASCII, false, 128, leaveOpen: true);
-      var line = await r.ReadLineAsync();
+      var line = await r.ReadLineAsync(ct);
       return string.Equals(line, "PONG", StringComparison.OrdinalIgnoreCase);
     }
   }
