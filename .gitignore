@@ -17,6 +17,7 @@
 VERACISMAPI/appsettings.Development.json
 VERACISMAPI/appsettings.Production.json
 VERACISMAPI/appsettings.Staging.json
+VERACISMAPI/appsettings.*.json
 lighthouse-encryption-service/.env
 
 # ─── File types to exclude everywhere ───────────────────────
