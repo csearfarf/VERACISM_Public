@@ -49,7 +49,7 @@ export const appConfig: ApplicationConfig = {
             },
             cacheLocation: 'localstorage',
             useRefreshTokens: true,
-            useRefreshTokensFallback: true,
+            useRefreshTokensFallback: false,
             skipRedirectCallback: false
         })
     ]

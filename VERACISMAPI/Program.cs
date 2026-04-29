@@ -321,6 +321,7 @@ app.Use(async (context, next) =>
     context.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
     context.Response.Headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Accept";
     context.Response.Headers["Access-Control-Max-Age"] = "86400"; // Cache preflight for 24 hours
+    context.Response.Headers["Access-Control-Allow-Private-Network"] = "true";
   }
 
   // Handle preflight requests

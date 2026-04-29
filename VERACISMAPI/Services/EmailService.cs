@@ -198,17 +198,17 @@ public class EmailService : IEmailService
     <style>
         body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}
         .container {{ max-width: 600px; margin: 0 auto; padding: 20px; }}
-        .header {{ background-color: #4F46E5; color: white; padding: 20px; text-align: center; }}
+        .header {{ background-color: #F1F5F9; color: #0f1b2d; padding: 20px; text-align: center; border-bottom: 2px solid #e2e8f0; }}
         .content {{ padding: 20px; background-color: #f9f9f9; }}
         .footer {{ padding: 20px; text-align: center; font-size: 12px; color: #666; }}
-        .button {{ background-color: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 4px; display: inline-block; margin-top: 10px; }}
-        .info-box {{ background-color: #EEF2FF; border-left: 4px solid #4F46E5; padding: 15px; margin: 15px 0; }}
+        .button {{ background-color: #1E293B; color: #ffffff !important; padding: 12px 24px; text-decoration: none; border-radius: 4px; display: inline-block; margin-top: 10px; font-weight: 600; }}
+        .info-box {{ background-color: #EEF2FF; border-left: 4px solid #64748b; padding: 15px; margin: 15px 0; }}
     </style>
 </head>
 <body>
     <div class='container'>
         <div class='header'>
-            <h1>You're Invited to VERACISM</h1>
+            <h1 style='margin:0; color: #0f1b2d;'>You're Invited to VERACISM</h1>
         </div>
         <div class='content'>
             <h2>Hi {displayName},</h2>
@@ -227,7 +227,7 @@ public class EmailService : IEmailService
                 <li>You'll be taken directly to your dashboard</li>
             </ol>
 
-            <p style='text-align: center; margin-top: 24px; color:white;'>
+            <p style='text-align: center; margin-top: 24px;'>
                 <a href='{loginUrl}' class='button'>Sign in to VERACISM</a>
             </p>
 
